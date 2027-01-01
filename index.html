@@ -46,7 +46,7 @@ canvas{display:block;width:100%;height:100%}
   <div id="view">
     <canvas id="c" aria-label="Driver's view from the front of the train"></canvas>
     <div id="top">
-      <div class="box"><small id="nlab">Next station</small><b id="next">–</b><div id="dist"></div><div id="plat"></div></div>
+      <div class="box"><small id="nlab">Next station</small><b id="next">–</b><div id="dist"></div><div id="plat"></div><div id="gap" style="font-size:12px;color:var(--dim)"></div></div>
       <div class="box" style="text-align:right"><small>Timetable</small><b id="clock">–</b><div id="doors">Doors closed</div></div>
     </div>
     <div id="msg" class="box"></div>
@@ -92,7 +92,7 @@ kbd{background:#0b1719;border:1px solid #33585e;border-radius:4px;padding:0 5px}
   <p><kbd>W</kbd>/<kbd>↑</kbd> more power, <kbd>S</kbd>/<kbd>↓</kbd> more brake, <kbd>Space</kbd> emergency brake, <kbd>D</kbd> doors (the platform side is chosen for you), <kbd>V</kbd> outside view, <kbd>P</kbd> pause. You can also tap the buttons.</p>
   <p>The real metro is driverless: turn on Autopilot to watch it drive itself.</p>
   <button class="go" id="bCheck">Check sound files</button>
-  <p id="check" style="overflow-wrap:anywhere">Version 9</p>
+  <p id="check" style="overflow-wrap:anywhere">Version 11</p>
 </div></div>
 <style>
 #guide{position:fixed;inset:0;background:#050c0ee8;display:flex;overflow:auto;padding:16px;z-index:5}
@@ -173,7 +173,7 @@ function toggleDoors(){
   }
   if(G.v>0){say('Stop the train before opening the doors.',3);return;}
   const i=atPlatform();
-  if(i<0){say('Not lined up with the platform. Stop within 5 m of the mark.',4);return;}
+  if(i<0){say('Not lined up with the platform. Stop within 5 m of the stopping point.',4);return;}
   G.doors=true;doorsOpenSound();G.here=i;G.open=side(i);say('Opening '+sideWord(i).toLowerCase()+' side doors.',3);
   if(i===G.next)arrive(i);else{G.dwell=5;say('This is '+ST[i].name+'.',3);}
 }
@@ -181,14 +181,19 @@ function arrive(i){
   const err=Math.abs(stopM(i)-G.m);
   G.stops++;G.err.push(err);
   G.dwell=12;G.riders=Math.max(20,Math.min(900,G.riders+Math.round(Math.random()*160-60)));
-  say(`${ST[i].name}: stopped ${err.toFixed(1)} m from the mark.`,5);
+  say(`${ST[i].name}: stopped ${err.toFixed(1)} m from the stopping point.`,5);
   if(i!==G.last){G.stage=0;G.next=i+G.dir;G.due=G.t+21+legTime(i,G.next);preload(G.next);}
 }
-const ALL_STOPS=[8,12,16,18,20];
+const ALL_STOPS=[8,12,15,16,18,20];
+function announceAt(n){
+  const c=XO.find(o=>o.grand);
+  if(n===15&&G.dir>0)return stopM(n)-(c.m-XLEN/2-c.cav);
+  return n===16?660:n===18?650:450;
+}
 const CHANGE={8:'T9 Northern Line, and intercity Central Coast and Newcastle Line train services',12:'T1 North Shore and Western Line train services'};
 const ALIGHT={1:'Rouse Hill Town Centre',6:'Castle Towers',9:'Macquarie Shopping Centre',14:'North Sydney CBD',19:'South Eveleigh'};
 const CAPTION={
-  15:'This stop is Barangaroo, alight for Darling Harbour and Walsh Bay, change for F3 Parramatta river, F4 Pyrmont bay, and F10 Blackwattle Bay Ferry Services.',
+  15:'This stop is Barangaroo, alight for Darling Harbour and Walsh Bay, change for F3 Parramatta River, F4 Pyrmont Bay, and F10 Blackwattle Bay Ferry Services.',
   16:'This stop is Martin Place, alight for Royal Botanic Gardens, Art Gallery of New South Wales, and State Library of New South Wales, change for T4 Eastern Suburbs and Illawarra Line Train Services.',
   17:'This stop is Gadigal, alight for Hyde Park, Town Hall, and QVB.',
   18:'This stop is Central, change for Sydney, Intercity, Regional, and Sydney Airport Trains, and Light Rail Services.',
@@ -200,7 +205,7 @@ function announcements(){
     if(G.stage===0&&(G.m-stopM(prev))*G.dir>25){G.stage=1;
       if(ALL_STOPS.includes(prev)){const to=ST[G.dir>0?ST.length-1:0].name;announce('This is an all stops service to '+to+'.',['this is an all stops service to.wav',to+'.wav']);announce('The next stop is '+name+'.',['the next stop is.wav',name+'.wav'],6);}
       else announce('The next stop is '+name+'.',['the next stop is.wav',name+'.wav']);}
-    else if(G.stage===1&&d<450){G.stage=2;const n=G.next,code=CODES[n],clips=['this stop is.wav',name+'.wav'];
+    else if(G.stage===1&&d<announceAt(G.next)){G.stage=2;const n=G.next,code=CODES[n],clips=['this stop is.wav',name+'.wav'];
       let extra='';
       if(ALIGHT[n])extra+=' Alight for '+ALIGHT[n]+'.';
       if(CHANGE[n])extra+=' Change for '+CHANGE[n]+'.';
@@ -218,9 +223,12 @@ function finish(){
   $('summary').textContent=`Arrived at ${ST[G.last].name} after ${G.stops} stops. Average stopping distance from the mark: ${avg.toFixed(1)} m.`;
   $('end').hidden=false;
 }
+const hasFiller=i=>i>=21&&i<=29&&i!==28;
+const locked=()=>G.doors||G.fill>0;
+const waiting=()=>G.doors&&hasFiller(G.here)&&!(G.fill>=1);
 function autoAccel(){
   const d=distToStop(),vmax=(limitAt(G.m)-3)/3.6;
-  if(G.doors)return -1;
+  if(locked())return -1;
   if(d<=.15&&G.v<1.5)return -2;
   const vb=Math.sqrt(2*.65*Math.max(0,d))+.15;
   if(vb<vmax)return Math.max(-1.4,Math.min(1.2,(vb-G.v)*2-(G.v>vb-1?.65:0)));
@@ -230,11 +238,15 @@ function step(dt){
   if(G.done)return;
   G.t+=dt;
   if(G.other){G.other.m-=22*dt*G.dir;if((G.other.m+135*G.dir-G.m)*G.dir<-20){G.other=null;G.wait=15+Math.random()*50;}}
-  else if((G.wait=(G.wait??8)-dt)<=0)G.other={m:G.m+650*G.dir};
+  else if((G.wait=(G.wait??8)-dt)<=0){const at=G.dir>0?Math.min(G.m+650,END-TRAINL-2):G.m-650;if((at-G.m)*G.dir>150)G.other={m:at};}
   if(G.msgT>0&&(G.msgT-=dt)<=0)G.msg='';
-  if(G.dwell>0){G.dwell-=dt;if(G.dwell<=0){G.dwell=0;if(!G.auto)say('Boarding complete. Close the doors.',5);}}
+  if(G.dwell>0&&!waiting()){G.dwell-=dt;if(G.dwell<=0){G.dwell=0;if(!G.auto)say('Boarding complete. Close the doors.',5);}}
   G.doorAmt=G.closing&&G.closing<=SLIDE?Math.max(0,(G.doorAmt||0)-dt/SLIDE):G.doors?Math.min(1,(G.doorAmt||0)+dt/1.5):0;
-  if(G.closing&&(G.closing-=dt)<=0){G.closing=0;G.doors=false;G.doorAmt=0;say('Doors closed. Right to depart.',3);if(G.here===G.last){finish();return;}}
+  if(G.closing&&(G.closing-=dt)<=0){G.closing=0;G.doors=false;G.doorAmt=0;
+    if(hasFiller(G.here)){G.retract=true;say('Doors closed. Gap filler retracting.',3);}
+    else{say('Doors closed. Right to depart.',3);if(G.here===G.last){finish();return;}}}
+  G.fill=G.doors&&hasFiller(G.here)?Math.min(1,(G.fill||0)+dt/2):Math.max(0,(G.fill||0)-dt/2);
+  if(G.retract&&!G.doors&&G.fill===0){G.retract=false;say('Gap filler retracted. Right to depart.',3);if(G.here===G.last){finish();return;}}
   if(G.auto){
     if(!G.doors&&G.v===0){const i=atPlatform();if(i===G.next)toggleDoors();}
     else if(G.doors&&G.dwell===0&&!G.closing)toggleDoors();
@@ -244,14 +256,17 @@ function step(dt){
   let cmd=G.auto?Math.max(-1.4,Math.min(1.2,autoAccel()+pull)):NOTCH[G.n][1];
   const lim=limitAt(G.m),kmh=G.v*3.6;
   if(kmh>130){cmd=-1.1;say('Train protection: braking for overspeed.',2);}
-  if(G.doors)cmd=Math.min(cmd,-.4);
+  if(G.dir>0&&G.next===ST.length-1&&G.v>1.5&&G.v*.7+G.v*G.v/2.75>distToStop()+4)G.atp=true;
+  if(G.atp){cmd=-1.4;say('Braking to prevent train overrun.',3);if(G.v===0){G.atp=false;G.n=1;}}
+  if(locked())cmd=Math.min(cmd,-.4);
   if(cmd>0)cmd*=Math.min(1,16/Math.max(G.v,1));
-  const jerk=(G.auto||G.n===0)?3:.9;
+  const jerk=(G.auto||G.atp||G.n===0)?3:.9;
   G.a+=Math.max(-jerk*dt,Math.min(jerk*dt,cmd-G.a));
   const drag=G.v>0?.008+.000025*G.v*G.v:0;
   const before=G.v;
   G.v=Math.max(0,Math.min(140/3.6,G.v+(G.a-drag-pull)*dt));
   G.m+=(before+G.v)/2*dt*G.dir;
+  if(G.m>END-1){G.m=END-1;G.v=G.a=0;say('Buffer stop. Train protection stopped you.',4);}
   if(before>0&&G.v===0)G.a=0;
   announcements();
   const d=distToStop();
@@ -262,7 +277,7 @@ function step(dt){
     }else if(G.v===0){G.m=stopM(G.next)-2*G.dir;say('Overshot. Train repositioned.',4);}
   }
 }
-const LAYOUT=['I','S','S','I','I','I','I','I','I','I','I','I','S','I','I','I','B','B','I','I','S','S','I','S','S','S','I','I','S','I','S'];
+const LAYOUT=['I','S','S','I','I','I','I','I','B','I','I','I','S','I','I','I','B','B','I','I','S','S','I','S','S','S','I','I','S','I','S'];
 const kind=i=>LAYOUT[i][0];
 const side=i=>kind(i)==='S'?'L':'R';
 const sideWord=i=>side(i)==='L'?'LEFT':'RIGHT';
@@ -310,21 +325,25 @@ const SPREAD={I:11,S:4.4,B:14};
 const PORTALS=[];
 for(let m=6,last=envAt(0);m<ST[ST.length-1].m;m+=6){const e=envAt(m);if((e==='u')!==(last==='u'))PORTALS.push(m);last=e;}
 const HOLD=ST.map(t=>XO.reduce((h,c)=>Math.abs(c.m-t.m)<=340?Math.max(h,Math.abs(c.m-t.m)+XLEN/2+c.cav):h,90));
+const END=Math.ceil((ST[ST.length-1].m+HALF+8)/6)*6;
 function gapAt(m){
   let g=envAt(m)==='u'?7.4:4.4;
   if(g<7.4)for(const p of PORTALS){const d=Math.abs(m-p);if(d<90)g=Math.max(g,4.4+3*(1-smooth((d-20)/70)));}
   const base=g;
-  for(let i=0;i<ST.length;i++){const d=Math.abs(m-ST[i].m),to=SPREAD[kind(i)];if(to>base&&d<HOLD[i]+60)g=Math.max(g,base+(to-base)*(1-smooth((d-HOLD[i])/60)));}
+  for(let i=0;i<ST.length;i++){const d=Math.abs(m-ST[i].m),to=i===8?0:SPREAD[kind(i)];if(to>base&&d<HOLD[i]+60)g=Math.max(g,base+(to-base)*(1-smooth((d-HOLD[i])/60)));}
   return g;
 }
 const stationAt=m=>{for(let i=0;i<ST.length;i++)if(Math.abs(m-ST[i].m)<=PLATH)return i;return -1;};
 const LOOK={4:[40,5,60],5:[40,5,58],6:[40,5,60],8:[210,15,50],9:[0,50,60],10:[140,30,55],11:[45,45,55],13:[30,35,62],14:[35,50,70],15:[15,45,60],16:[40,25,75],17:[20,15,68],18:[32,55,68],19:[12,50,55]};
 const arch=(L,R,h)=>[[L,-.4],[L,h*.55],[L+1.4,h*.86],[(L+R)/2,h],[R-1.4,h*.86],[R,h*.55],[R,-.4]];
 const vault=(L,R)=>[[L,-.4],...Array.from({length:11},(_,j)=>[(L+R)/2-(R-L)/2*Math.cos(j*Math.PI/10),2.5+6.1*Math.sin(j*Math.PI/10)]),[R,-.4]];
+const MPL=[[-3,-.4],[-3,3.4],[-1.8,5],[0,5.6],[1.75,5.75],[3.1,6.3],[4.6,6.55],[6.1,6.3],[7.3,5.6],[8,4.5],[8,-.4]];
 const BORE=Array.from({length:17},(_,j)=>{const t=(236.4-j*(292.8/16))*Math.PI/180;return[3*Math.cos(t),2.1+3*Math.sin(t)];});
 function shell(m){
   const i=stationAt(m);
   if(i>=0){const g=gapAt(ST[i].m);
+    if(i===8)return{type:'epping',i,pts:vault(-3.6,8.4)};
+    if(i===16)return{type:'mpl',i,pts:MPL};
     if(kind(i)==='I')return{type:'hall',i,pts:arch(-3.6,g+3.6,i===18?9:i===8?6.4:7.6)};
     if(kind(i)==='B')return{type:'hall',i,pts:arch(-3,7,6.2)};
     return{type:'hall',i,pts:arch(-6.5,gapAt(m)+6.5,7)};}
@@ -340,7 +359,10 @@ function mouth(z,k){
     const a=z+q*6,b=a+6,ga=gapAt(camM+a*camDir),gb=gapAt(camM+b*camDir);
     for(let j=0;j<BORE.length-1;j++){const p=BORE[j],n=BORE[j+1];poly(`hsl(40 5% ${Math.round(24-q*1.5+Math.sin(j/15*Math.PI)*5)}%)`,[P(p[0]+ga,p[1],a),P(n[0]+ga,n[1],a),P(n[0]+gb,n[1],b),P(p[0]+gb,p[1],b)]);
       poly('rgba(0,0,0,.35)',[P(p[0]+ga,p[1],a),P(n[0]+ga,n[1],a),P(n[0]+ga,n[1],a+.15),P(p[0]+ga,p[1],a+.15)]);}
-    if((k+q)%2===0)poly('#fff3c4',[P(ga+2.72,3.35,a),P(ga+2.72,3.52,a),P(gb+2.72,3.52,a+.9),P(gb+2.72,3.35,a+.9)]);
+    const run=(col,px,h,px2,h2,to=b)=>poly(col,[P(ga+px,h,a),P(ga+px2,h2,a),P(gb+px2,h2,to),P(gb+px,h,to)]);
+    run('#6d716f',-2.72,.7,-1.85,.7);run('#3c403f',-1.85,.52,-1.85,.7);
+    for(const h of[1.5,1.95,2.4,2.85])run('#101213',2.93,h,2.93,h+.09);
+    if((k+q)%2===0)run('#fff3c4',-2.72,3.35,-2.72,3.52,a+.9);
     rails(ga,gb,a,b,k+1+q,6,true);
   }
   x.restore();
@@ -372,9 +394,25 @@ function people(a,b,z1,z2,k,open){
 const ACCENT=['#a4d233','#6cbb3c','#f7e43d','#ffc20e','#f7a23b','#e8601c','#c8102e','#f2a7c3'];
 const FINISH={4:['#bdbfbd','#9a9c99',ACCENT[4],ACCENT[4]],5:['#bdbfbd','#9a9c99',ACCENT[5],ACCENT[5]],6:['#bdbfbd','#9a9c99',ACCENT[6],ACCENT[6]],
 8:['#b4b6b8','#7f878c','#47647d','#cfd3d5'],9:['#c3c5c6','#9ca1a4','#a83f45','#dde0e1'],10:['#c3c5c6','#9ca1a4','#2f8a62','#dde0e1'],11:['#c3c5c6','#9ca1a4','#5a6fa8','#dde0e1'],
-13:['#c9bfb2','#8a4e2f','#a8654a','#6e4632'],14:['#d3cbbb','#c9b48f','#b89a6a','#e6ddc9'],15:['#c9c6bd','#d8cdb4','#8c7a60','#ece7da'],16:['#55585a','#8a6a3f','#3b3430','#b9945a'],17:['#c6c8c8','#d9dcdc','#58626a','#eef0f0'],18:['#d2d5d5','#eef1f1','#c7a36a','#f4f6f6'],19:['#bdb4a8','#a85c3e','#7d4634','#cfc3b3']};
+13:['#c9bfb2','#8a4e2f','#a8654a','#6e4632'],14:['#d3cbbb','#c9b48f','#b89a6a','#e6ddc9'],15:['#c9c6bd','#d8cdb4','#8c7a60','#ece7da'],16:['#bfbbb2','#c9a87c','#c9a87c','#c9a87c'],17:['#c6c8c8','#d9dcdc','#58626a','#eef0f0'],18:['#d2d5d5','#eef1f1','#c7a36a','#f4f6f6'],19:['#bdb4a8','#a85c3e','#7d4634','#cfc3b3']};
 const ceilAt=(pts,px)=>{let h=1;for(let j=0;j<pts.length-1;j++){const a=pts[j],b=pts[j+1];if(a[0]!==b[0]&&(px-a[0])*(px-b[0])<=0)h=Math.max(h,a[1]+(b[1]-a[1])*(px-a[0])/(b[0]-a[0]));}return h;};
 let bandCol='#12a5ad';
+function eppingScreens(px,open,z1,z2){
+  const gap=open?1.5*G.doorAmt:0,l=z1+2.9-gap,r=z1+2.9+gap;
+  for(const[a,b]of open?[[z1,l],[r,z2]]:[[z1,z2]]){if(b<=a)continue;
+    quad('rgba(30,48,56,.38)',px,1,px,3.2,a,b);quad('#14171a',px,3.06,px,3.3,a,b);quad('#14171a',px,1,px,1.22,a,b);quad('#14171a',px,2.1,px,2.16,a,b);}
+  for(const z of open?[l,r]:[z1+1.4,z1+2.9,z1+4.4])if(z<z2)face('#14171a',px-.04,px+.04,1,3.2,z);
+  for(const q of[0,4.4]){const z=z1+q;if(z<z2){face('#c3cacd',px-.09,px+.09,1,3.3,z);face(open?'#ff3b30':'#ff9a3c',px-.1,px+.1,3.3,3.48,z);}}
+}
+function mplScreens(px,open,z1,z2){
+  const gap=open?1.5*G.doorAmt:0,l=z1+2.9-gap,r=z1+2.9+gap;
+  for(const[a,b]of open?[[z1,l],[r,z2]]:[[z1,z2]]){if(b<=a)continue;
+    quad('rgba(86,66,46,.3)',px,1,px,3.2,a,b);quad('#2b231d',px,1,px,1.24,a,b);quad('#3a3028',px,1.9,px,1.98,a,b);}
+  for(const z of open?[l,r]:[z1+1.4,z1+2.9,z1+4.4])if(z<z2)face('#2b231d',px-.035,px+.035,1,3.2,z);
+  for(const q of[0,4.4]){const z=z1+q;if(z<z2)face('#a7a6a1',px-.08,px+.08,1,3.2,z);}
+  quad('#85878a',px,3.2,px,3.65,z1,z2);quad('#5d5f62',px,3.5,px,3.54,z1,z2);quad('#fdfdf6',px,3.2,px,3.27,z1+.8,z2-1.2);
+  if(open)quad('#ffd34d',px,3.34,px,3.46,z1+1.4,z1+4.4);
+}
 function screens(px,top,open,z1,z2,k){
   const gap=open?1.5*G.doorAmt:0,l=z1+2.9-gap,r=z1+2.9+gap,segs=open?[[z1,l],[r,z2]]:[[z1,z2]];
   for(const[a,b]of segs){if(b<=a)continue;
@@ -399,9 +437,10 @@ function platform(i,z1,z2,k,env,mid){
   let a,b;
   if(t==='I'){a=1.75;b=g-1.75;slab(a,b,z1,z2,true,true,fin[0]);}
   else if(t==='S'){a=-6.2;b=-1.75;slab(a,b,z1,z2,false,true,fin[0]);slab(g+1.75,g+6.2,z1,z2,true,false,fin[0]);}
-  else{a=1.75;b=6.9;slab(a,b,z1,z2,true,false,fin[0]);}
+  else{a=1.75;b=i===8?8.4:i===16?8:6.9;slab(a,b,z1,z2,true,false,fin[0]);}
   if(under){
-    if(t==='B'){wall(fin[2],6.9,1,2.6,z1,z2);wall(fin[1],6.9,2.6,4.2,z1,z2);if(k%3===0)wall('#0d1012',6.89,1,3.1,z1,z1+2.4);}
+    if(i===8||i===16){}
+    else if(t==='B'){wall(fin[2],6.9,1,2.6,z1,z2);wall(fin[1],6.9,2.6,4.2,z1,z2);if(k%3===0)wall('#0d1012',6.89,1,3.1,z1,z1+2.4);}
     else{const wl=pts[0][0]+.02,wr=pts[pts.length-1][0]-.02;
       for(const px of t==='I'?[wl,wr]:[]){wall(fin[2],px,-.4,2.4,z1,z2);wall(fin[1],px,2.4,3.9,z1,z2);wall('#22282a',px,-.4,3.9,z1,z1+.08);
         if(k%7===0)label(ST[i].name,px+(px<0?.15:-.15),2.9,z2,.42,'#0d2b30','#fff');}}
@@ -414,9 +453,18 @@ function platform(i,z1,z2,k,env,mid){
       if(z2>1.6)poly('#3a4144',[P(mx-1.1,f[0],Math.max(1.6,z1)),P(mx+1.1,f[0],Math.max(1.6,z1)),P(mx+1.1,f[1],z2),P(mx-1.1,f[1],z2)]);}
     else if(k%4===0){const h=under?top(mx):4.5;face(fin[3]||'#d7dcdd',mx-.28,mx+.28,1,h,z2);wall('#7b858a',mx-.28,1,h,z2-.5,z2);}
     else if(k%4===2){face('#6b4f37',mx-.9,mx+.9,1.42,1.55,z2);face('#3a4144',mx-.8,mx-.7,1,1.42,z2);face('#3a4144',mx+.7,mx+.8,1,1.42,z2);}
+  }else if(i===8){
+    if(k%4===2){face('#8a5a36',b-1.5,b-.35,1.42,1.56,z2);face('#8a5a36',b-.45,b-.35,1.56,2.15,z2);face('#3a4144',b-1.35,b-1.25,1,1.42,z2);face('#3a4144',b-.55,b-.45,1,1.42,z2);}
+    if(k%8===4){face('#3a4144',4.46,4.54,5.2,top(4.5),z2);face('#1a1d1f',3.4,5.6,3.65,5.2,z2);face('#eef3f8',3.52,5.48,3.77,5.08,z2);face('#1ba3dd',3.52,5.48,4.78,5.08,z2);
+      label((G.dir>0?'Bankstown':'Tallawong'),4.5,4.4,z2,.3,'#eef3f8','#10202a');}
+  }else if(i===16){
+    if(k%8===4){face('#2a2624',3.16,3.24,5.05,top(3.2),z2);face('#14181b',2.2,4.2,3.75,5.05,z2);face('#f2f6fa',2.28,4.12,3.83,4.97,z2);face('#1ba3dd',2.28,4.12,4.7,4.97,z2);face('#2b2f33',4.35,4.85,3.75,4.25,z2);
+      label((G.dir>0?'Bankstown':'Tallawong'),3.2,4.28,z2,.26,'#f2f6fa','#10202a');label('4',4.6,4,z2,.3,'#2b2f33','#fff');}
   }else if(k%4===2){face('#6b4f37',a+.6,a+1.9,1.42,1.55,z2);}
   const px0=t==='I'?[b,a]:t==='S'?[g+1.75,-1.75]:[a];
-  if(t==='B')screens(a,door(a),open,z1,z2,k);
+  if(i===8)eppingScreens(a,open,z1,z2);
+  else if(i===16)mplScreens(a,open,z1,z2);
+  else if(t==='B')screens(a,door(a),open,z1,z2,k);
   else{screens(px0[0],door(px0[0]),false,z1,z2,k);screens(px0[1],door(px0[1]),open,z1,z2,k);}
   const people0=t==='I'?[a+.4,b-.4]:[a+.3,b-.5];people(people0[0],people0[1],z1,z2,k,open);if(t==='S')people(g+2.3,g+6,z1,z2,k,false);
   if(k%6===0&&t==='S'){label(ST[i].name,mx,3.6,z2,.45,ACCENT[i]||'#0d2b30',i<8?'#111':'#fff');label(ST[i].name,g+4,3.6,z2,.45,ACCENT[i]||'#0d2b30',i<8?'#111':'#fff');}
@@ -452,6 +500,12 @@ function outdoorStation(i,z1,z2,k,env,mid){
     face(c,outL,outL+.5,-.4,5.9,z1);face(c,outR-.5,outR,-.4,5.9,z1);label(ST[i].name,(outL+outR)/2,6.8,z1,.55,'#0d2b30','#fff');
   }
 }
+function buffer(px,z){
+  for(const o of[-.72,.72])face('#3a4044',px+o-.13,px+o+.13,-.3,1.15,z);
+  face('#c8102e',px-1.25,px+1.25,.78,1.25,z);
+  for(const o of[-.9,-.15,.6])face('#f4f6f7',px+o,px+o+.3,.78,1.25,z);
+  face('#1b1f21',px-.16,px+.16,1.25,1.72,z);face('#ff3b30',px-.09,px+.09,1.48,1.66,z);
+}
 function oncoming(z1,z2){
   const t=G.other;if(!t)return;
   const front=(t.m-camM)*camDir;
@@ -480,17 +534,49 @@ function draw(){
       const sh=shell(mid),far=shell(mid+S*camDir),pts=sh.pts,look=LOOK[sh.i]||[190,10,55],n=pts.length;
       const ext=q=>[Math.min(...q.map(p=>p[0])),Math.max(...q.map(p=>p[0])),Math.max(...q.map(p=>p[1]))];
       if(beyond==='u'){const[l,r,h]=ext(pts),[fl,fr,fh]=ext(far.pts);
-        if(fl>l+.05||fr<r-.05||fh<h-.5)ring(sh.i>=0?`hsl(${look[0]} ${look[1]*.5}% ${look[2]*.55}%)`:'#202a2d',pts,far.pts,z2);
+        if(fl>l+.05||fr<r-.05||fh<h-.5)ring(sh.type==='mpl'?'#2b231e':sh.type==='epping'?'#c9a766':sh.i>=0?`hsl(${look[0]} ${look[1]*.5}% ${look[2]*.55}%)`:'#202a2d',pts,far.pts,z2);
+        if(sh.type==='epping'&&far.type==='bore')ring('#e4bd4e',BORE.map(p=>[p[0]*1.16,2.1+(p[1]-2.1)*1.16]),BORE,z2);
         if(far.type==='bore'&&sh.type!=='bore'&&!(sh.i>=0&&kind(sh.i)==='B')){mouth(z2,k);}}
       for(let j=0;j<n;j++){
         const a=pts[j],b=pts[(j+1)%n],floor=j===n-1;
         let col;
         if(sh.type==='hall'){const wallPanel=j===0||j===5;
           col=floor?'#17191a':`hsl(${look[0]} ${wallPanel?look[1]:10}% ${(wallPanel?look[2]*.72:look[2]-Math.abs(2.5-j)*6)+(k&1)*3}%)`;}
+        else if(sh.type==='epping')col=floor?'#17191a':(a[0]+b[0])/2<1.6?((k&1)?'#1d2023':'#181b1e'):`hsl(40 14% ${74+(k&1)*3+(j>7?0:6)}%)`;
+        else if(sh.type==='mpl')col=floor?'#17191a':j<3?((k&1)?'#1f1d1c':'#1a1918'):j===3?'#262321':j===n-2?'#c9a87c':`hsl(42 22% ${82+(k&1)*2}%)`;
         else if(sh.type==='grand')col=floor?'#3a3d3e':`hsl(38 10% ${34+Math.round(14*Math.sin(j/(n-2)*Math.PI))+(k&1)*3}%)`;
         else if(sh.type==='cavern')col=`hsl(190 8% ${floor?9:22+(k&1)*3+(j===2||j===3?4:0)}%)`;
         else col=floor?'#26292a':`hsl(40 5% ${Math.round(11+17*(1-fog)+Math.max(0,Math.sin(j/(n-2)*Math.PI))*6)}%)`;
         poly(col,[P(a[0],a[1],z1),P(b[0],b[1],z1),P(b[0],b[1],z2),P(a[0],a[1],z2)]);
+      }
+      if(sh.type==='epping'){
+        const band=(col,p,q,za,zb)=>{za=Math.max(1.6,za);if(zb>za)poly(col,[P(p[0],p[1],za),P(q[0],q[1],za),P(q[0],q[1],zb),P(p[0],p[1],zb)]);};
+        const mix=(p,q,t)=>[p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t];
+        for(const o of[0,3])for(let j=0;j<n-1;j++)band((pts[j][0]+pts[j+1][0])/2<1.6?'#646c72':'#929a9e',pts[j],pts[j+1],z0+o,z0+o+.35);
+        for(const j of[3,9])band('#7b8388',pts[j],mix(pts[j],pts[j+1],.14),z1,z2);
+        band('#ffffff',mix(pts[6],pts[7],.15),mix(pts[6],pts[7],.5),z1,z2);
+        band('#ff9a5c',mix(pts[5],pts[6],.9),pts[6],z1,z2);
+        const wx=pts[n-1][0]-.04;
+        wall('#55595c',wx,-.4,1.35,z1,z2);
+        if(k%5===0){wall('#e9e9e4',wx-.01,1.4,3,z0,z0+2.2);wall('#9aa0a2',wx-.02,1.55,2.85,z0+.2,z0+2);}
+        if(k%9===4){wall('#d9b664',wx-.01,1,3.2,z1,z2);wall('#7a3f34',wx-.02,1,2.7,z0+2,z0+3.6);}
+      }
+      if(sh.type==='mpl'){
+        const mix=(p,q,t)=>[p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t];
+        const band=(col,j,t0,t1,za,zb)=>{const p=mix(pts[j],pts[j+1],t0),q=mix(pts[j],pts[j+1],t1);za=Math.max(1.6,za);if(zb>za)poly(col,[P(p[0],p[1],za),P(q[0],q[1],za),P(q[0],q[1],zb),P(p[0],p[1],zb)]);};
+        for(const o of[0,3])for(let j=4;j<8;j++){band('#b9b5ab',j,.06,.94,z0+o+.5,z0+o+2.8);band('#f8f4ea',j,0,1,z0+o,z0+o+.22);}
+        band('#f4f4ee',3,.55,.95,z0+.2,z2-.2);
+        for(const t of[.25,.5,.75])band('#0f0e0d',3,t*.5,t*.5+.04,z1,z2);
+        band('#fff6df',8,.55,1,z1,z2);
+        wall('#a98b66',7.98,-.4,.3,z1,z2);
+        for(const h of[1,2.2,3.1])wall('#a88a64',7.97,h,h+.04,z1,z2);
+        wall('#a88a64',7.97,.3,4.5,z0,z0+.05);
+        for(let q=.4;q<6;q+=.8)for(const h of[3.45,3.8,4.15])wall('#8a7050',7.96,h,h+.09,z0+q,z0+q+.14);
+        if(k%6===2){wall('#f1ede4',7.94,.4,2.9,z0+.6,z0+5.4);wall('#f8f5ee',7.4,1.28,1.46,z0+.6,z0+5.4);wall('#d8d2c6',7.41,1,1.28,z0+.6,z0+5.4);
+          wall('#1d6f78',7.9,2.9,3.4,z0+.6,z0+5.4);label('Martin Place',7.85,3.15,z2-1,.32,'#1d6f78','#fff');}
+        if(k%6===5){face('#c9a87c',7.35,8,-.4,4.6,z0);wall('#dcbc90',7.35,-.4,4.6,z0,z2-1.5);for(const h of[1,2.2,3.1])wall('#a88a64',7.34,h,h+.04,z0,z2-1.5);
+          face('#12885a',7.05,7.75,3.15,3.55,z0);face('#eafff4',7.2,7.45,3.25,3.45,z0);}
+        if(k%12===0){wall('#0f5f66',7.9,.9,3,z0+2,z0+2.7);wall('#a8f4ff',7.89,1,2.9,z0+2.3,z0+2.4);}
       }
       if(sh.type==='grand'){
         const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
@@ -539,19 +625,18 @@ function draw(){
         if(k%5===0){const c=gb/2;face('#9a9b95',c-1.2,c+1.2,-9,-.5,z2);}}
     }
     const blocked=env==='u'&&(si>=0?kind(si)==='B':!crossoverNear(mid));
-    if(!blocked)rails(ga,gb,z1,z2,k,S,env==='u');
-    rails(0,0,z1,z2,k,S,env==='u');
-    if(!blocked)crossoverRails(camM+z1*camDir,m2,z1,z2);
+    const live=Math.min(m1,m2)<END;
+    if(live){if(!blocked)rails(ga,gb,z1,z2,k,S,env==='u');
+      rails(0,0,z1,z2,k,S,env==='u');
+      if(!blocked)crossoverRails(camM+z1*camDir,m2,z1,z2);
+      if(Math.max(m1,m2)===END&&camDir>0)for(const px of[0,gb])buffer(px,z2);}
     const behind=si>=0&&kind(si)==='I';
     if(si>=0){if(env!=='u')outdoorStation(si,z0,z2,k,env,mid);if(behind&&!blocked)oncoming(z1,z2);platform(si,z0,z2,k,env,mid);}
     else if(env!=='u'&&k%8===0){for(const[px,to]of[[-3.15,-2.2],[gb+3.15,gb+2.2]]){face('#5c6468',px-.08,px+.08,-.4,5.6,z2);face('#5c6468',Math.min(px,to),Math.max(px,to),5.25,5.31,z2);}}
     if(!blocked&&!behind)oncoming(z1,z2);
     if(env==='u'&&si<0)quad('#1a1e20',-.07,4.95,.07,4.95,z1,z2);
-    if(env!=='u'){quad('#30363a',-.05,5.1,.05,5.1,z1,z2);poly('#30363a',[P(ga-.05,5.1,z1),P(ga+.05,5.1,z1),P(gb+.05,5.1,z2),P(gb-.05,5.1,z2)]);}
+    if(env!=='u'&&live){quad('#30363a',-.05,5.1,.05,5.1,z1,z2);poly('#30363a',[P(ga-.05,5.1,z1),P(ga+.05,5.1,z1),P(gb+.05,5.1,z2),P(gb-.05,5.1,z2)]);}
   }
-  const marks=[];
-  for(const i of[G.next,G.next-G.dir])if(ST[i])marks.push([(stopM(i)-camM)*camDir,'STOP',kind(i)==='I'?-2.3:2.3,'#f2c230','#111']);
-  for(const[z,t,px,bg,fg]of marks)if(z>9&&z<300){face('#444',px-.04,px+.04,-.3,2,z);label(t,px,2.3,z,t.length>4?.3:.5,bg,fg);}
   const top=H*.05,foot=H*.9;
   poly('#101a1d',[[0,0],[W,0],[W,top],[CX,top*.4],[0,top]]);
   poly('#101a1d',[[0,0],[W*.045,0],[W*.02,H],[0,H]]);
@@ -575,7 +660,9 @@ function diagram(){
     t2.fillStyle='#e8f4f4';t2.textAlign='center';t2.fillText(ST[i].name,(l+r)/2,7);
   }
   t2.lineWidth=2;t2.strokeStyle='#12a5ad';
-  for(const y of[mine,opp]){t2.beginPath();t2.moveTo(0,y);t2.lineTo(w,y);t2.stroke();}
+  const from=G.dir>0?0:Math.max(0,X(END)),to=G.dir>0?Math.min(w,X(END)):w;
+  for(const y of[mine,opp]){t2.beginPath();t2.moveTo(from,y);t2.lineTo(to,y);t2.stroke();}
+  if(X(END)>0&&X(END)<w){t2.fillStyle='#ff5a52';for(const y of[mine,opp])t2.fillRect(X(END)-2,y-6,4,12);}
   t2.strokeStyle='#ffd34d';
   for(const c of XO){const m0=c.m-60*G.dir,m1=c.m+60*G.dir;if(Math.max(X(m0),X(m1))<0||Math.min(X(m0),X(m1))>w)continue;
     const y=m=>mine+xFrac(c,m,G.dir)*(opp-mine);
@@ -816,22 +903,23 @@ function horn(){
   const src=ac.createBufferSource();src.buffer=b;src.connect(ac.destination);src.start();
 }
 NOTCH.forEach((n,i)=>{const b=document.createElement('button');b.textContent=n[0];b.setAttribute('aria-label',i<4?'Brake '+n[0]:i>4?'Power '+n[0]:'Coast');b.onclick=()=>setNotch(i);$('notches').appendChild(b);});
-function setNotch(i){if(!G)return;if(G.auto){G.auto=false;say('Autopilot off. You have control.',3);}G.n=Math.max(0,Math.min(NOTCH.length-1,i));if(i>4&&G.doors)say('Doors are open: traction locked out.',3);}
+function setNotch(i){if(!G)return;if(G.auto){G.auto=false;say('Autopilot off. You have control.',3);}G.n=Math.max(0,Math.min(NOTCH.length-1,i));if(i>4&&locked())say(G.doors?'Doors are open: traction locked out.':'Gap filler retracting: traction locked out.',3);}
 const CODES='CUD RSH KVE BLV NRW SHW CSH CHE EPP MQU MQP NTR CHW CST VIC BGU MPL GDL CEN WLO SYD MKV DHL HRL CBY CMP BMO LAK WLY PUN BNK'.split(' ');
 let LP=[],turn=0;
 function buildLine(){
   const el=$('line'),w=el.clientWidth||innerWidth-20,n=ST.length,two=w<n*34,top=two?16:n,step=two?(w-14)/top:w/n,bw=Math.min(34,step-1.5),fs=Math.min(11,bw*.4);
   turn=two?step/2+5:0;
-  LP=ST.map((s,i)=>i<top?[step*(i+.5),9]:[step*(2*top-i-.5),35]);
-  const row=(a,b,y)=>`M${a} ${y}H${b}`;
-  const path=two?`${row(LP[0][0],LP[15][0],9)}C${LP[15][0]+turn*1.35} 9 ${LP[15][0]+turn*1.35} 35 ${LP[16][0]} 35H${LP[n-1][0]}`:row(LP[0][0],LP[n-1][0],9);
+  const at=j=>j<top?[step*(j+.5),9]:[step*(2*top-j-.5),35];
+  LP=ST.map((s,i)=>at(G.dir>0?i:n-1-i));
+  const row=(a,b,y)=>`M${a} ${y}H${b}`,A=at(0),B=at(15),C=at(16),D=at(n-1);
+  const path=two?`${row(A[0],B[0],9)}C${B[0]+turn*1.35} 9 ${B[0]+turn*1.35} 35 ${C[0]} 35H${D[0]}`:row(A[0],D[0],9);
   el.innerHTML=`<svg width="${w}" height="${two?48:22}" role="img" aria-label="Line diagram"><path d="${path}" fill="none" stroke="#12a5ad" stroke-width="3"/>`+
     ST.map((s,i)=>`<g><title>${s.name}</title><rect x="${LP[i][0]-bw/2}" y="${LP[i][1]-7.5}" width="${bw}" height="15" rx="4" stroke="#12a5ad" stroke-width="1"/><text x="${LP[i][0]}" y="${LP[i][1]+.5}" font-size="${fs}" font-weight="700" text-anchor="middle" dominant-baseline="middle">${CODES[i]}</text></g>`).join('')+
     '<circle id="me" r="4.5" fill="#ff7a1a" stroke="#fff" stroke-width="1.5"/></svg>';
 }
 function lineHud(){
   let i=0;while(i<ST.length-2&&G.m>ST[i+1].m)i++;
-  const t=Math.max(0,Math.min(1,(G.m-ST[i].m)/(ST[i+1].m-ST[i].m))),a=LP[i],b=LP[i+1],u=turn&&i===15;
+  const t=Math.max(0,Math.min(1,(G.m-ST[i].m)/(ST[i+1].m-ST[i].m))),a=LP[i],b=LP[i+1],u=turn&&i===(G.dir>0?15:14);
   $('me').setAttribute('cx',a[0]+(b[0]-a[0])*t+(u?turn*Math.sin(Math.PI*t):0));
   $('me').setAttribute('cy',a[1]+(b[1]-a[1])*t+(u?0:9));
   const next=G.doors?G.here:G.next;
@@ -844,11 +932,12 @@ function hud(){
   $('lim').textContent=lim;
   $('nlab').textContent=G.doors?'At platform':'Next station';
   $('next').textContent=ST[G.doors?G.here:G.next].name;
-  $('dist').textContent=G.doors?(G.dwell>0?`Boarding ${Math.ceil(G.dwell)} s`:'Ready to close'):d>1000?(d/1000).toFixed(2)+' km':d.toFixed(d<20?1:0)+' m';
+  $('dist').textContent=G.doors?(waiting()?'Gap filler extending':G.dwell>0?`Boarding ${Math.ceil(G.dwell)} s`:'Ready to close'):d>1000?(d/1000).toFixed(2)+' km':d.toFixed(d<20?1:0)+' m';
   $('dist').style.color=!G.doors&&d<500&&d>-5?'var(--warn)':'';
   const pi=G.doors?G.here:G.next;
   $('plat').textContent=(side(pi)==='L'?'◀ Doors LEFT':'Doors RIGHT ▶')+' · '+layoutName(pi);
   $('bDoor').classList.toggle('on',G.doors);
+  $('gap').textContent=G.fill>0||hasFiller(pi)?'Mechanical Gap Filler: '+(G.fill>=1?'Extended':!(G.fill>0)?'Retracted':G.doors?'Extending':'Retracting'):'';
   diagram();
   const diff=G.due-G.t;
   $('clock').textContent=(diff<0?'Late ':'Due in ')+mmss(Math.abs(diff));
@@ -868,7 +957,14 @@ function fillFrom(){
   const list=ST.map((s,i)=>[s,i]);if(dir<0)list.reverse();
   list.slice(0,-1).forEach(([s,i])=>sel.add(new Option(s.name,i)));
 }
-$('dir').onchange=fillFrom;fillFrom();$('from').value='12';
+function fillLen(){
+  const from=+$('from').value,left=+$('dir').value>0?ST.length-1-from:from,sel=$('len'),was=sel.value||'7';
+  sel.innerHTML='';
+  for(const[n,label]of[[3,'Short run'],[7,'Medium run']])if(n<left)sel.add(new Option(`${label}: ${n} stops`,n));
+  sel.add(new Option(`To the end of the line: ${left} stop${left>1?'s':''}`,30));
+  sel.value=[...sel.options].some(o=>o.value===was)?was:'30';
+}
+$('dir').onchange=()=>{fillFrom();fillLen();};$('from').onchange=fillLen;fillFrom();$('from').value='12';fillLen();
 function start(){audio();newRun(+$('from').value,+$('dir').value,+$('len').value);$('menu').hidden=true;$('end').hidden=true;paused=false;}
 $('bGo').onclick=start;
 $('bCheck').onclick=soundCheck;
