@@ -149,12 +149,13 @@ function limitAt(m){
   return 100;
 }
 function newRun(from,dir,count){
-  try{speechSynthesis.cancel();}catch(e){}
+  hush();
   const last=Math.max(0,Math.min(ST.length-1,from+dir*count));
   G={dir,from,last,next:from+dir,m:ST[from].m+dir*HALF,v:0,stage:0,ann:[],cap:'',capT:0,a:0,n:1,t:0,due:0,doors:false,dwell:0,auto:false,warp:1,stops:0,msg:'',msgT:0,err:[],done:false,riders:120};
   G.due=legTime(from,G.next);
   say('Open the doors (D), close them after boarding, then apply power.',7);
   buildLine();
+  preload(from);preload(G.next);
 }
 const legTime=(a,b)=>Math.round(Math.abs(ST[b].m-ST[a].m)/20+55);
 const distToStop=()=>(stopM(G.next)-G.m)*G.dir;
@@ -164,18 +165,19 @@ const atPlatform=()=>{
   return -1;
 };
 function say(text,secs=4){G.msg=text;G.msgT=secs;}
+const SLIDE=3;
 function toggleDoors(){
   if(!G||G.done)return;
   if(G.doors){
     if(G.dwell>0){say('Passengers still boarding…',2);return;}
-    G.doors=false;chime(false);say('Doors closed. Right to depart.',3);
-    if(G.here===G.last)finish();
+    if(G.closing){say('Doors are closing.',2);return;}
+    G.closing=doorsClosingSound();G.cap='Please stand clear, doors closing.';G.capT=G.t+G.closing;
     return;
   }
   if(G.v>0){say('Stop the train before opening the doors.',3);return;}
   const i=atPlatform();
   if(i<0){say('Not lined up with the platform. Stop within 5 m of the mark.',4);return;}
-  G.doors=true;chime(true);G.here=i;G.open=side(i);say('Opening '+sideWord(i).toLowerCase()+' side doors.',3);
+  G.doors=true;doorsOpenSound();G.here=i;G.open=side(i);say('Opening '+sideWord(i).toLowerCase()+' side doors.',3);
   if(i===G.next)arrive(i);else{G.dwell=5;say('This is '+ST[i].name+'.',3);}
 }
 function arrive(i){
@@ -183,24 +185,29 @@ function arrive(i){
   G.stops++;G.err.push(err);
   G.dwell=12;G.riders=Math.max(20,Math.min(900,G.riders+Math.round(Math.random()*160-60)));
   say(`${ST[i].name}: stopped ${err.toFixed(1)} m from the mark.`,5);
-  if(i!==G.last){G.stage=0;G.next=i+G.dir;G.due=G.t+12+legTime(i,G.next);}
+  if(i!==G.last){G.stage=0;G.next=i+G.dir;G.due=G.t+21+legTime(i,G.next);preload(G.next);}
 }
 const ALL_STOPS=[8,12,16,18,20];
-const CHANGE={8:'T9 Northern Line, and intercity Central Coast and Newcastle Line train services',12:'T1 North Shore and Western Line train services'};
-const ALIGHT={1:'Rouse Hill Town Centre',6:'Castle Towers',9:'Macquarie Shopping Centre',14:'North Sydney CBD',19:'South Eveleigh'};
-const announce=(text,delay=0)=>G.ann.push({at:G.t+delay,text});
+const CHANGE={8:'T9 Northern Line, and intercity Central Coast and Newcastle Line train services',12:'T1 North Shore and Western Line train services',15:'connecting services',16:'connecting services',18:'connecting services',22:'connecting services'};
+const ALIGHT={1:'Rouse Hill Town Centre',6:'Castle Towers',9:'Macquarie Shopping Centre',14:'North Sydney CBD',15:'nearby places',16:'nearby places',17:'nearby places',19:'South Eveleigh'};
+const announce=(text,clips,delay=0)=>G.ann.push({at:G.t+delay,text,clips});
 function announcements(){
   const prev=G.next-G.dir,d=distToStop(),name=ST[G.next].name;
   if(!G.doors&&G.v>0){
     if(G.stage===0&&(G.m-stopM(prev))*G.dir>25){G.stage=1;
-      if(ALL_STOPS.includes(prev)){announce('This is an all stops service to '+(G.dir>0?'Bankstown':'Tallawong')+'.');announce('The next stop is '+name+'.',6);}
-      else announce('The next stop is '+name+'.');}
-    else if(G.stage===1&&d<450){G.stage=2;const n=G.next,extra=CHANGE[n]?' Change for '+CHANGE[n]+'.':ALIGHT[n]?' Alight for '+ALIGHT[n]+'.':'';
-      announce('This stop is '+name+'.'+extra);
-      announce('Doors will open on the '+sideWord(n).toLowerCase()+'.',extra?9:4);}
-    else if(G.stage===2&&d<=PLATH+HALF){G.stage=3;announce('This stop is '+name+'.');}
+      if(ALL_STOPS.includes(prev)){const to=ST[G.dir>0?ST.length-1:0].name;announce('This is an all stops service to '+to+'.',['this is an all stops service to.wav',to+'.wav']);announce('The next stop is '+name+'.',['the next stop is.wav',name+'.wav'],6);}
+      else announce('The next stop is '+name+'.',['the next stop is.wav',name+'.wav']);}
+    else if(G.stage===1&&d<450){G.stage=2;const n=G.next,code=CODES[n],clips=['this stop is.wav',name+'.wav'];
+      let extra='';
+      if(ALIGHT[n])extra+=' Alight for '+ALIGHT[n]+'.';
+      if(CHANGE[n])extra+=' Change for '+CHANGE[n]+'.';
+      for(const what of['alight','change'])if(buffers.get(code+' '+what+'.wav'))clips.push(what+' for.wav',code+' '+what+'.wav');
+      if(code==='MQP'&&G.dir<0)clips.push('MQP reminder.wav');
+      announce('This stop is '+name+'.'+extra,clips);
+      const s=sideWord(n).toLowerCase();announce('Doors will open on the '+s+'.',['doors will open on the '+s+'.wav'],extra?9:4);}
+    else if(G.stage===2&&d<=PLATH+HALF){G.stage=3;announce('This stop is '+name+'.',['this stop is.wav',name+'.wav']);}
   }
-  while(G.ann.length&&G.ann[0].at<=G.t){const a=G.ann.shift();G.cap=a.text;G.capT=G.t+8;speak(a.text);}
+  while(G.ann.length&&G.ann[0].at<=G.t){const a=G.ann.shift();G.cap=a.text;G.capT=G.t+8;if(sound&&G.warp===1)play(a.clips);}
 }
 function finish(){
   G.done=true;paused=true;
@@ -223,9 +230,11 @@ function step(dt){
   else if((G.wait=(G.wait??8)-dt)<=0)G.other={m:G.m+650*G.dir};
   if(G.msgT>0&&(G.msgT-=dt)<=0)G.msg='';
   if(G.dwell>0){G.dwell-=dt;if(G.dwell<=0){G.dwell=0;if(!G.auto)say('Boarding complete. Close the doors.',5);}}
+  G.doorAmt=G.closing&&G.closing<=SLIDE?Math.max(0,(G.doorAmt||0)-dt/SLIDE):G.doors?Math.min(1,(G.doorAmt||0)+dt/1.5):0;
+  if(G.closing&&(G.closing-=dt)<=0){G.closing=0;G.doors=false;G.doorAmt=0;say('Doors closed. Right to depart.',3);if(G.here===G.last){finish();return;}}
   if(G.auto){
     if(!G.doors&&G.v===0){const i=atPlatform();if(i===G.next)toggleDoors();}
-    else if(G.doors&&G.dwell===0)toggleDoors();
+    else if(G.doors&&G.dwell===0&&!G.closing)toggleDoors();
     if(G.done)return;
   }
   const pull=9.81*gradeAt(G.m)*G.dir;
@@ -250,7 +259,7 @@ function step(dt){
     }else if(G.v===0){G.m=stopM(G.next)-2*G.dir;say('Overshot. Train repositioned.',4);}
   }
 }
-const LAYOUT=['I','S','S','I','I','I','I','I','I','I','I','I','S','I','I','I','B','B','I','I','S','S','I','S','S','I','I','I','S','I','S'];
+const LAYOUT=['I','S','S','I','I','I','I','I','I','I','I','I','S','I','I','I','B','B','I','I','S','S','I','S','S','S','I','I','S','I','S'];
 const kind=i=>LAYOUT[i][0];
 const side=i=>kind(i)==='S'?'L':'R';
 const sideWord=i=>side(i)==='L'?'LEFT':'RIGHT';
@@ -352,14 +361,14 @@ const FINISH={4:['#bdbfbd','#9a9c99',ACCENT[4],ACCENT[4]],5:['#bdbfbd','#9a9c99'
 const ceilAt=(pts,px)=>{let h=1;for(let j=0;j<pts.length-1;j++){const a=pts[j],b=pts[j+1];if(a[0]!==b[0]&&(px-a[0])*(px-b[0])<=0)h=Math.max(h,a[1]+(b[1]-a[1])*(px-a[0])/(b[0]-a[0]));}return h;};
 let bandCol='#12a5ad';
 function screens(px,top,open,z1,z2,k){
-  const segs=open?[[z1,z1+1.4],[z1+4.4,z2]]:[[z1,z2]];
+  const gap=open?1.5*G.doorAmt:0,l=z1+2.9-gap,r=z1+2.9+gap,segs=open?[[z1,l],[r,z2]]:[[z1,z2]];
   for(const[a,b]of segs){if(b<=a)continue;
     if(top){quad('rgba(170,222,232,.24)',px,1,px,3.3,a,b);quad('rgba(150,190,200,.18)',px,3.75,px,top,a,b);}
     else{quad('rgba(170,222,232,.3)',px,1.12,px,2.2,a,b);quad('#5b6a70',px,2.2,px,2.32,a,b);quad('#5b6a70',px,1,px,1.12,a,b);}}
   if(top){quad('#c9d0d3',px,3.3,px,3.75,z1,z2);quad(bandCol,px,3.3,px,3.4,z1,z2);quad('#8b969b',px,top-.12,px,top,z1,z2);
     for(const q of[0,3]){const z=z1+q;if(z<z2)face('#aeb7bb',px-.05,px+.05,1,top,z);}}
   else for(const q of[0,1.4,4.4]){const z=z1+q;if(z<z2)face('#dfe6e8',px-.07,px+.07,1,2.36,z);}
-  for(const q of[1.4,4.4]){const z=z1+q;if(z<z2)face('#6d7a80',px-.03,px+.03,1,top?3.3:2.3,z);}
+  for(const z of open?[l,r]:[z1+1.4,z1+2.9,z1+4.4]){if(z<z2)face('#6d7a80',px-.03,px+.03,1,top?3.3:2.3,z);}
   if(open)quad('#ffd34d',px,top?3.5:2.34,px,top?3.62:2.44,z1+1.4,z1+4.4);
 }
 function slab(a,b,z1,z2,edgeL,edgeR,col){
@@ -415,7 +424,7 @@ function outdoorStation(i,z1,z2,k,env,mid){
   }
   const outL=t==='I'?-3.4:-6.4,outR=t==='I'?g+3.4:g+6.4;
   if(i===12||i===20){
-    for(const[a,b,tr]of[[outL-4,outL,outL-6.2],[outR,outR+4,outR+6.2]]){rails(tr,tr,z1,z2,k,6,false);slab(a,b,z1,z2,true,true);}
+    for(const[a,b,tr]of[[outL-4,outL,outL-6.2],[outR,outR+4,outR+6.2]]){if(z2>1.6)rails(tr,tr,Math.max(1.6,z1),z2,k,6,false);slab(a,b,z1,z2,true,true);}
   }
   if(env==='o'&&i!==12&&i!==20){
     if(i===0||i===3||i===7){for(const px of[outL,outR]){wall(k&1?'#a8aaa4':'#b4b6af',px,-.4,4.2,z1,z2);wall(ACCENT[i]||'#70736e',px,3.5,4.5,z1,z2);}}
@@ -427,14 +436,14 @@ function outdoorStation(i,z1,z2,k,env,mid){
     face(c,outL,outL+.5,-.4,5.9,z1);face(c,outR-.5,outR,-.4,5.9,z1);label(ST[i].name,(outL+outR)/2,6.8,z1,.55,'#0d2b30','#fff');
   }
 }
-function oncoming(nearest,z1,z2){
+function oncoming(z1,z2){
   const t=G.other;if(!t)return;
   const front=(t.m-camM)*camDir;
   for(let c=CARS-1;c>=0;c--){
     const near=front+c*CARL,far=near+CARL;
-    if(far<1.6||!((near>=z1&&near<z2)||(nearest&&near<z1)))continue;
+    if(far+.4<=z1||near-.4>=z2)continue;
     const gx=gapAt(camM+Math.max(0,near)*camDir);
-    const tf={near:1.6,view:(lx,h,s)=>[gx-lx,h,front+s],screen:v=>P(v[0],v[1],v[2]),dest:G.dir>0?'TALLAWONG':'BANKSTOWN'};
+    const tf={near:z1,far:z2+.08,view:(lx,h,s)=>[gx-lx,h,front+s],screen:v=>P(v[0],v[1],v[2]),dest:G.dir>0?'TALLAWONG':'BANKSTOWN'};
     drawCar(c,tf,[gx,2.8,-front],null);
   }
 }
@@ -517,9 +526,10 @@ function draw(){
     if(!blocked)rails(ga,gb,z1,z2,k,S,env==='u');
     rails(0,0,z1,z2,k,S,env==='u');
     if(!blocked)crossoverRails(camM+z1*camDir,m2,z1,z2);
-    if(si>=0){if(env!=='u')outdoorStation(si,z0,z2,k,env,mid);platform(si,z0,z2,k,env,mid);}
+    const behind=si>=0&&kind(si)==='I';
+    if(si>=0){if(env!=='u')outdoorStation(si,z0,z2,k,env,mid);if(behind&&!blocked)oncoming(z1,z2);platform(si,z0,z2,k,env,mid);}
     else if(env!=='u'&&k%8===0){face('#5c6468',-3.2,-3.04,-.4,6.2,z2);face('#5c6468',gb+3.04,gb+3.2,-.4,6.2,z2);face('#5c6468',-3.2,gb+3.2,5.6,5.72,z2);}
-    if(!blocked)oncoming(k===base,z1,z2);
+    if(!blocked&&!behind)oncoming(z1,z2);
     if(env==='u'&&si<0)quad('#1a1e20',-.07,4.95,.07,4.95,z1,z2);
     if(env!=='u'){quad('#30363a',-.05,5.1,.05,5.1,z1,z2);poly('#30363a',[P(ga-.05,5.1,z1),P(ga+.05,5.1,z1),P(gb+.05,5.1,z2),P(gb-.05,5.1,z2)]);}
   }
@@ -580,12 +590,17 @@ const BAND=['#3b4246','#eef1f2','#e6eaec','#eef1f2','#2b3137','#eef1f2','#00a3b1
 const DOORS=[3.4,10.1,16.8];
 const NOSE=[[0,.86,.9],[.18,.94,.95],[.55,.985,.985],[1.4,1,1]],NL=1.4;
 const nosePt=(p,k)=>{const[s,w,hs]=NOSE[k];return[p[0]*w,p[1]>1.55?1.55+(p[1]-1.55)*hs:p[1],s+Math.max(0,p[1]-1.55)*.32*(1-s/NL)];};
+function clipZ(v,z,keepFar){
+  const out=[];
+  for(let i=0;i<v.length;i++){const a=v[i],b=v[(i+1)%v.length],ia=keepFar?a[2]>=z:a[2]<=z,ib=keepFar?b[2]>=z:b[2]<=z;
+    if(ia)out.push(a);
+    if(ia!==ib){const t=(z-a[2])/(b[2]-a[2]);out.push([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,z]);}}
+  return out;
+}
 function fillClip(col,pts,tf){
-  const v=pts.map(p=>tf.view(p[0],p[1],p[2])),out=[],n=tf.near;
-  for(let i=0;i<v.length;i++){const a=v[i],b=v[(i+1)%v.length];
-    if(a[2]>=n)out.push(a);
-    if((a[2]>=n)!==(b[2]>=n)){const t=(n-a[2])/(b[2]-a[2]);out.push([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,n]);}}
-  if(out.length>2)poly(col,out.map(tf.screen));
+  let v=clipZ(pts.map(p=>tf.view(p[0],p[1],p[2])),tf.near,true);
+  if(tf.far)v=clipZ(v,tf.far,false);
+  if(v.length>2)poly(col,v.map(tf.screen));
 }
 const sideRect=(lx,s0,s1,h0,h1)=>[[lx,h0,s0],[lx,h0,s1],[lx,h1,s1],[lx,h1,s0]];
 const panel=(lx,s0,s1,h0,h1,r)=>[[lx,h0+r,s0],[lx,h0,s0+r],[lx,h0,s1-r],[lx,h0+r,s1],[lx,h1-r,s1],[lx,h1,s1-r],[lx,h1,s0+r],[lx,h1-r,s0]];
@@ -631,7 +646,7 @@ function noseEnd(flip,tf,eye){
   const v=[[-.74,3.575],[.74,3.575],[0,3.43],[0,3.72]].map(p=>tf.view(...at(p,0)));
   if((eye[2]-tip)*out>0&&tf.dest&&v.every(p=>p[2]>tf.near)){
     const[a,b,c,d]=v.map(tf.screen),w=Math.abs(b[0]-a[0]),h=Math.abs(d[1]-c[1]);
-    if(w>28&&h>5){x.fillStyle='#f4f8ff';x.font=`700 ${h*.72}px system-ui`;x.textAlign='center';x.textBaseline='middle';x.fillText(tf.dest,(a[0]+b[0])/2,(c[1]+d[1])/2,w*.92);}
+    if(w>28&&h>5&&(!tf.far||v[0][2]<=tf.far)){x.fillStyle='#f4f8ff';x.font=`700 ${h*.72}px system-ui`;x.textAlign='center';x.textBaseline='middle';x.fillText(tf.dest,(a[0]+b[0])/2,(c[1]+d[1])/2,w*.92);}
   }
 }
 function drawCar(c,tf,eye,open){
@@ -718,9 +733,54 @@ function audio(){
   try{ac=new(window.AudioContext||window.webkitAudioContext)();motor=ac.createOscillator();mg=ac.createGain();const f=ac.createBiquadFilter();f.frequency.value=900;motor.type='sawtooth';mg.gain.value=0;motor.connect(f).connect(mg).connect(ac.destination);motor.start();}catch(e){ac=null;}
 }
 function tone(freq,at,len,vol=.12){if(!ac||!sound)return;const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+at;o.frequency.value=freq;g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+len);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+len);}
-const chime=open=>{if(open){tone(660,0,.4);tone(880,.25,.6);}else for(let i=0;i<5;i++)tone(988,i*.22,.15);};
-const horn=()=>{audio();tone(370,0,.9,.18);tone(440,0,.9,.18);};
-function speak(t){try{if(sound&&G.warp===1){const u=new SpeechSynthesisUtterance(t);u.lang='en-AU';speechSynthesis.speak(u);}}catch(e){}}
+const buffers=new Map(),live=new Set();
+let queueEnd=0;
+function load(file){
+  if(buffers.has(file))return;
+  buffers.set(file,null);
+  fetch('sounds/'+encodeURIComponent(file)).then(r=>{if(!r.ok)throw 0;return r.arrayBuffer();})
+    .then(d=>new OfflineAudioContext(1,1,44100).decodeAudioData(d)).then(b=>buffers.set(file,b)).catch(()=>{});
+}
+function preload(i){
+  for(const f of['the next stop is','this stop is','this is an all stops service to','doors will open on the left','doors will open on the right','alight for','change for','please stand clear doors closing','MQP reminder','Bankstown','Tallawong',ST[i].name,CODES[i]+' alight',CODES[i]+' change'])load(f+'.wav');
+  for(const f of['Doors Closing.mp3','Doors Opening.mp3','Horn.mp3'])load(f);
+}
+function span(b){
+  const d=b.getChannelData(0);let a=0,z=d.length-1;
+  while(a<z&&Math.abs(d[a])<.006)a++;
+  while(z>a&&Math.abs(d[z])<.006)z--;
+  const from=Math.max(0,a/b.sampleRate-.02);
+  return[from,Math.min(b.duration,z/b.sampleRate+.05)-from];
+}
+function play(files,trim=true){
+  if(!ac||!sound)return 0;
+  let at=Math.max(ac.currentTime+.05,queueEnd+.25),n=0;
+  for(const f of files){
+    const b=buffers.get(f);if(!b)continue;
+    const src=ac.createBufferSource(),[from,len]=trim?span(b):[0,b.duration];
+    src.buffer=b;src.connect(ac.destination);src.start(at,from,len);live.add(src);src.onended=()=>live.delete(src);
+    at+=len+(trim?.05:0);n++;
+  }
+  if(n)queueEnd=at;
+  return n;
+}
+function hush(){live.forEach(s=>s.stop());live.clear();queueEnd=0;}
+const CLOSING=[['please stand clear doors closing.wav',3.01],['Doors Closing.mp3',5.59]];
+function doorsClosingSound(){
+  const len=CLOSING.reduce((t,[f,d])=>t+(buffers.get(f)?.duration??d),0);
+  if(G.warp>1||!sound||!ac)return len;
+  const lead=Math.max(0,queueEnd+.25-ac.currentTime);
+  if(!play(CLOSING.map(c=>c[0]),false)){for(let i=0;i<5;i++)tone(988,len-1.2+i*.22,.15);return len;}
+  return Math.max(len,lead+len);
+}
+function doorsOpenSound(){if(G.warp===1&&!play(['Doors Opening.mp3'],false)){tone(660,0,.4);tone(880,.25,.6);}}
+function horn(){
+  audio();
+  const b=buffers.get('Horn.mp3');
+  if(!b){tone(370,0,.9,.18);tone(440,0,.9,.18);return;}
+  if(!ac||!sound)return;
+  const src=ac.createBufferSource();src.buffer=b;src.connect(ac.destination);src.start();
+}
 NOTCH.forEach((n,i)=>{const b=document.createElement('button');b.textContent=n[0];b.setAttribute('aria-label',i<4?'Brake '+n[0]:i>4?'Power '+n[0]:'Coast');b.onclick=()=>setNotch(i);$('notches').appendChild(b);});
 function setNotch(i){if(!G)return;if(G.auto){G.auto=false;say('Autopilot off. You have control.',3);}G.n=Math.max(0,Math.min(NOTCH.length-1,i));if(i>4&&G.doors)say('Doors are open: traction locked out.',3);}
 const CODES='CUD RSH KVE BLV NRW SHW CSH CHE EPP MQU MQP NTR CHW CST VIC BGU MPL GDL CEN WLO SYD MKV DHL HRL CBY CMP BMO LAK WLY PUN BNK'.split(' ');
@@ -782,7 +842,7 @@ $('bAgain').onclick=()=>{$('end').hidden=true;openMenu(false);};
 function openMenu(back){paused=true;$('bBack').hidden=!back;$('menu').hidden=false;$('menu').style.display='';}
 $('bMenu').onclick=()=>openMenu(!G.done);
 const doAuto=()=>{G.auto=!G.auto;if(!G.auto) G.n=G.v>0?4:1;say(G.auto?'Autopilot on.':'You have control.',3);};
-const doWarp=()=>{G.warp=G.warp===1?3:G.warp===3?6:1;};
+const doWarp=()=>{G.warp=G.warp===1?3:G.warp===3?6:1;if(G.warp>1)hush();};
 $('bDoor').onclick=toggleDoors;
 const doView=()=>{cam.on=!cam.on;$('bView').textContent=cam.on?'Cab view (V)':'Outside view (V)';};
 $('bView').onclick=doView;
@@ -798,7 +858,7 @@ cv.addEventListener('wheel',e=>{if(cam.on){e.preventDefault();zoom(Math.exp(e.de
 let wasPaused=false;
 $('bGuide').onclick=()=>{wasPaused=paused;paused=true;guide();$('guide').hidden=false;};
 $('bClose').onclick=()=>{$('guide').hidden=true;paused=wasPaused;};$('bAuto').onclick=doAuto;$('bWarp').onclick=doWarp;$('bHorn').onclick=horn;
-$('bSound').onclick=()=>{sound=!sound;$('bSound').textContent=sound?'Sound on':'Sound off';};
+$('bSound').onclick=()=>{sound=!sound;if(!sound)hush();$('bSound').textContent=sound?'Sound on':'Sound off';};
 addEventListener('keydown',e=>{
   if(!G||!$('menu').hidden||!$('end').hidden||!$('guide').hidden||e.ctrlKey||e.metaKey)return;
   const k=e.key.toLowerCase();
@@ -809,7 +869,7 @@ addEventListener('keydown',e=>{
   else if(e.repeat)return;
   else if(k==='d')toggleDoors();else if(k==='v')doView();else if(k==='a')doAuto();else if(k==='t')doWarp();else if(k==='h')horn();else if(k==='p')paused=!paused;
 });
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&G&&!G.done&&$('menu').hidden)paused=true;});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&G&&!G.done&&$('menu').hidden){paused=true;ac?.suspend();}});
 document.addEventListener('click',e=>{if(e.target.tagName==='BUTTON')e.target.blur();});
 [$('menu'),$('end'),$('guide')].forEach(el=>new MutationObserver(()=>el.style.display=el.hidden?'none':'flex').observe(el,{attributes:true,attributeFilter:['hidden']}));
 $('end').style.display='none';$('guide').style.display='none';
@@ -817,7 +877,7 @@ let lastT=0;
 function frame(now){
   const dt=Math.min(.05,(now-lastT)/1000||0);lastT=now;
   if(!paused)for(let i=0;i<G.warp&&!G.done;i++)step(dt);
-  G.doorAmt=Math.max(0,Math.min(1,(G.doorAmt||0)+(G.doors?dt:-dt)/1.2));
+  if(ac){if(paused&&ac.state==='running')ac.suspend();else if(!paused&&ac.state==='suspended')ac.resume();}
   draw();hud();
   if(motor){const on=sound&&!paused&&G.v>0;motor.frequency.value=45+G.v*9;mg.gain.value=on?.012+Math.abs(G.a)*.018:0;}
   requestAnimationFrame(frame);
