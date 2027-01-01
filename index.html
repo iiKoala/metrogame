@@ -91,6 +91,8 @@ kbd{background:#0b1719;border:1px solid #33585e;border-radius:4px;padding:0 5px}
   <button class="go" id="bBack" hidden>Back to current run</button>
   <p><kbd>W</kbd>/<kbd>↑</kbd> more power, <kbd>S</kbd>/<kbd>↓</kbd> more brake, <kbd>Space</kbd> emergency brake, <kbd>D</kbd> doors (the platform side is chosen for you), <kbd>V</kbd> outside view, <kbd>P</kbd> pause. You can also tap the buttons.</p>
   <p>The real metro is driverless: turn on Autopilot to watch it drive itself.</p>
+  <button class="go" id="bCheck">Check sound files</button>
+  <p id="check" style="overflow-wrap:anywhere">Version 9</p>
 </div></div>
 <style>
 #guide{position:fixed;inset:0;background:#050c0ee8;display:flex;overflow:auto;padding:16px;z-index:5}
@@ -142,12 +144,7 @@ function envAt(m){
   return 'o';
 }
 const stopM=i=>ST[i].m+G.dir*HALF;
-function limitAt(m){
-  const km=m/1000;
-  if(km>=44.7)return 80;          
-  if(km>=32.6&&km<40.7)return 80; 
-  return 100;
-}
+const limitAt=m=>m>=44700?85:100;
 function newRun(from,dir,count){
   hush();
   const last=Math.max(0,Math.min(ST.length-1,from+dir*count));
@@ -188,8 +185,14 @@ function arrive(i){
   if(i!==G.last){G.stage=0;G.next=i+G.dir;G.due=G.t+21+legTime(i,G.next);preload(G.next);}
 }
 const ALL_STOPS=[8,12,16,18,20];
-const CHANGE={8:'T9 Northern Line, and intercity Central Coast and Newcastle Line train services',12:'T1 North Shore and Western Line train services',15:'connecting services',16:'connecting services',18:'connecting services',22:'connecting services'};
-const ALIGHT={1:'Rouse Hill Town Centre',6:'Castle Towers',9:'Macquarie Shopping Centre',14:'North Sydney CBD',15:'nearby places',16:'nearby places',17:'nearby places',19:'South Eveleigh'};
+const CHANGE={8:'T9 Northern Line, and intercity Central Coast and Newcastle Line train services',12:'T1 North Shore and Western Line train services'};
+const ALIGHT={1:'Rouse Hill Town Centre',6:'Castle Towers',9:'Macquarie Shopping Centre',14:'North Sydney CBD',19:'South Eveleigh'};
+const CAPTION={
+  15:'This stop is Barangaroo, alight for Darling Harbour and Walsh Bay, change for F3 Parramatta river, F4 Pyrmont bay, and F10 Blackwattle Bay Ferry Services.',
+  16:'This stop is Martin Place, alight for Royal Botanic Gardens, Art Gallery of New South Wales, and State Library of New South Wales, change for T4 Eastern Suburbs and Illawarra Line Train Services.',
+  17:'This stop is Gadigal, alight for Hyde Park, Town Hall, and QVB.',
+  18:'This stop is Central, change for Sydney, Intercity, Regional, and Sydney Airport Trains, and Light Rail Services.',
+  22:'This stop is Dulwich Hill, change for L1 Light Rail Services.'};
 const announce=(text,clips,delay=0)=>G.ann.push({at:G.t+delay,text,clips});
 function announcements(){
   const prev=G.next-G.dir,d=distToStop(),name=ST[G.next].name;
@@ -203,11 +206,11 @@ function announcements(){
       if(CHANGE[n])extra+=' Change for '+CHANGE[n]+'.';
       for(const what of['alight','change'])if(buffers.get(code+' '+what+'.wav'))clips.push(what+' for.wav',code+' '+what+'.wav');
       if(code==='MQP'&&G.dir<0)clips.push('MQP reminder.wav');
-      announce('This stop is '+name+'.'+extra,clips);
-      const s=sideWord(n).toLowerCase();announce('Doors will open on the '+s+'.',['doors will open on the '+s+'.wav'],extra?9:4);}
+      announce(CAPTION[n]||'This stop is '+name+'.'+extra,clips);
+      const s=sideWord(n).toLowerCase();announce('Doors will open on the '+s+'.',['doors will open on the '+s+'.wav'],extra||CAPTION[n]?9:4);}
     else if(G.stage===2&&d<=PLATH+HALF){G.stage=3;announce('This stop is '+name+'.',['this stop is.wav',name+'.wav']);}
   }
-  while(G.ann.length&&G.ann[0].at<=G.t){const a=G.ann.shift();G.cap=a.text;G.capT=G.t+8;if(sound&&G.warp===1)play(a.clips);}
+  while(G.ann.length&&G.ann[0].at<=G.t){const a=G.ann.shift();G.cap=a.text;G.capT=G.t+Math.max(8,a.text.length/14);if(sound&&G.warp===1)play(a.clips);}
 }
 function finish(){
   G.done=true;paused=true;
@@ -330,6 +333,18 @@ function shell(m){
   if(c)return{type:'cavern',i:-1,pts:arch(-3.4,gapAt(m)+3.4,6.4)};
   return{type:'bore',i:-1,pts:BORE};
 }
+function mouth(z,k){
+  const g=gapAt(camM+z*camDir),pts=BORE.map(p=>P(p[0]+g,p[1],z));
+  x.save();poly('#0b0f11',pts);x.clip();
+  for(let q=11;q>=0;q--){
+    const a=z+q*6,b=a+6,ga=gapAt(camM+a*camDir),gb=gapAt(camM+b*camDir);
+    for(let j=0;j<BORE.length-1;j++){const p=BORE[j],n=BORE[j+1];poly(`hsl(40 5% ${Math.round(24-q*1.5+Math.sin(j/15*Math.PI)*5)}%)`,[P(p[0]+ga,p[1],a),P(n[0]+ga,n[1],a),P(n[0]+gb,n[1],b),P(p[0]+gb,p[1],b)]);
+      poly('rgba(0,0,0,.35)',[P(p[0]+ga,p[1],a),P(n[0]+ga,n[1],a),P(n[0]+ga,n[1],a+.15),P(p[0]+ga,p[1],a+.15)]);}
+    if((k+q)%2===0)poly('#fff3c4',[P(ga+2.72,3.35,a),P(ga+2.72,3.52,a),P(gb+2.72,3.52,a+.9),P(gb+2.72,3.35,a+.9)]);
+    rails(ga,gb,a,b,k+1+q,6,true);
+  }
+  x.restore();
+}
 const ring=(col,a,b,z)=>poly(col,[...a.map(p=>P(p[0],p[1],z)),...b.slice().reverse().map(p=>P(p[0],p[1],z))]);
 function rails(ga,gb,z1,z2,k,S,tunnel){
   const bed=(col,w,h)=>poly(col,[P(ga-w,h,z1),P(ga+w,h,z1),P(gb+w,h,z2),P(gb-w,h,z2)]);
@@ -423,6 +438,7 @@ function outdoorStation(i,z1,z2,k,env,mid){
     }
   }
   const outL=t==='I'?-3.4:-6.4,outR=t==='I'?g+3.4:g+6.4;
+  if(i===12&&env==='e')for(const[a,b,edge]of[[outL-8.4,outL,outL-8.4],[outR,outR+8.4,outR+8.4]]){quad('#b9bab4',a,-.4,b,-.4,z1,z2);wall('#a6a8a1',edge,-9,-.4,z1,z2);}
   if(i===12||i===20){
     for(const[a,b,tr]of[[outL-4,outL,outL-6.2],[outR,outR+4,outR+6.2]]){if(z2>1.6)rails(tr,tr,Math.max(1.6,z1),z2,k,6,false);slab(a,b,z1,z2,true,true);}
   }
@@ -431,7 +447,7 @@ function outdoorStation(i,z1,z2,k,env,mid){
     else if(k%2===0){wall('#39464a',outL,1,2.2,z1,z1+.2);wall('#39464a',outR,1,2.2,z1,z1+.2);}
   }
   const rel=(mid-ST[i].m)*G.dir;
-  if(rel>-6&&rel<=0){
+  if(rel>-6&&rel<=0&&i!==12&&i!==20){
     const c=heritage?'#8b5a45':'#c6ccce';face(c,outL,outR,5.9,7.6,z1);face('#2f4550',outL+1,outR-1,6.5,7.1,z1);
     face(c,outL,outL+.5,-.4,5.9,z1);face(c,outR-.5,outR,-.4,5.9,z1);label(ST[i].name,(outL+outR)/2,6.8,z1,.55,'#0d2b30','#fff');
   }
@@ -442,7 +458,7 @@ function oncoming(z1,z2){
   for(let c=CARS-1;c>=0;c--){
     const near=front+c*CARL,far=near+CARL;
     if(far+.4<=z1||near-.4>=z2)continue;
-    const gx=gapAt(camM+Math.max(0,near)*camDir);
+    const gx=gapAt(camM+(z1+z2)/2*camDir);
     const tf={near:z1,far:z2+.08,view:(lx,h,s)=>[gx-lx,h,front+s],screen:v=>P(v[0],v[1],v[2]),dest:G.dir>0?'TALLAWONG':'BANKSTOWN'};
     drawCar(c,tf,[gx,2.8,-front],null);
   }
@@ -465,7 +481,7 @@ function draw(){
       const ext=q=>[Math.min(...q.map(p=>p[0])),Math.max(...q.map(p=>p[0])),Math.max(...q.map(p=>p[1]))];
       if(beyond==='u'){const[l,r,h]=ext(pts),[fl,fr,fh]=ext(far.pts);
         if(fl>l+.05||fr<r-.05||fh<h-.5)ring(sh.i>=0?`hsl(${look[0]} ${look[1]*.5}% ${look[2]*.55}%)`:'#202a2d',pts,far.pts,z2);
-        if(far.type==='bore'&&sh.type!=='bore'&&!(sh.i>=0&&kind(sh.i)==='B')){const g=gapAt(m2);poly('#0b0f11',BORE.map(p=>P(p[0]+g,p[1],z2)));poly('#8d989c',[P(g-.8,0,z2),P(g+.8,0,z2),P(g+.72,.12,z2),P(g-.72,.12,z2)]);}}
+        if(far.type==='bore'&&sh.type!=='bore'&&!(sh.i>=0&&kind(sh.i)==='B')){mouth(z2,k);}}
       for(let j=0;j<n;j++){
         const a=pts[j],b=pts[(j+1)%n],floor=j===n-1;
         let col;
@@ -504,8 +520,8 @@ function draw(){
     }else{
       if(beyond==='u'){
         const o0=shell(mid+S*camDir).pts,o=o0;
-        ring('#8d8f8a',[[-18,-2.7],[-18,8],[-18,8],[0,8],[18,8],[18,8],[18,-2.7]],o,z2);
-        if(!crossoverNear(mid+S*camDir))poly('#0b0f11',BORE.map(p=>P(p[0]+gb,p[1],z2)));
+        ring('#8d8f8a',[[-18,env==='e'?-9:-2.7],[-18,8],[-18,8],[0,8],[18,8],[18,8],[18,env==='e'?-9:-2.7]],o,z2);
+        if(!crossoverNear(mid+S*camDir))mouth(z2,k);
       }
       const ground=env==='e'?-9:-.4;
       quad(k&1?'#6f8550':'#6a804c',-90,ground,90,ground,z1,z2);
@@ -528,15 +544,13 @@ function draw(){
     if(!blocked)crossoverRails(camM+z1*camDir,m2,z1,z2);
     const behind=si>=0&&kind(si)==='I';
     if(si>=0){if(env!=='u')outdoorStation(si,z0,z2,k,env,mid);if(behind&&!blocked)oncoming(z1,z2);platform(si,z0,z2,k,env,mid);}
-    else if(env!=='u'&&k%8===0){face('#5c6468',-3.2,-3.04,-.4,6.2,z2);face('#5c6468',gb+3.04,gb+3.2,-.4,6.2,z2);face('#5c6468',-3.2,gb+3.2,5.6,5.72,z2);}
+    else if(env!=='u'&&k%8===0){for(const[px,to]of[[-3.15,-2.2],[gb+3.15,gb+2.2]]){face('#5c6468',px-.08,px+.08,-.4,5.6,z2);face('#5c6468',Math.min(px,to),Math.max(px,to),5.25,5.31,z2);}}
     if(!blocked&&!behind)oncoming(z1,z2);
     if(env==='u'&&si<0)quad('#1a1e20',-.07,4.95,.07,4.95,z1,z2);
     if(env!=='u'){quad('#30363a',-.05,5.1,.05,5.1,z1,z2);poly('#30363a',[P(ga-.05,5.1,z1),P(ga+.05,5.1,z1),P(gb+.05,5.1,z2),P(gb-.05,5.1,z2)]);}
   }
   const marks=[];
   for(const i of[G.next,G.next-G.dir])if(ST[i])marks.push([(stopM(i)-camM)*camDir,'STOP',kind(i)==='I'?-2.3:2.3,'#f2c230','#111']);
-  for(const c of XO)marks.push([(c.m-camM)*camDir-XLEN/2-25,'✕ CROSSOVER',-2.4,'#fff','#111']);
-  for(const km of[32.6,40.7,44.7]){const z=(km*1000-camM)*camDir;const lim=limitAt(km*1000+G.dir);if(lim!==limitAt(km*1000-G.dir))marks.push([z,String(lim),-2.4,'#fff','#c0221b']);}
   for(const[z,t,px,bg,fg]of marks)if(z>9&&z<300){face('#444',px-.04,px+.04,-.3,2,z);label(t,px,2.3,z,t.length>4?.3:.5,bg,fg);}
   const top=H*.05,foot=H*.9;
   poly('#101a1d',[[0,0],[W,0],[W,top],[CX,top*.4],[0,top]]);
@@ -733,17 +747,35 @@ function audio(){
   try{ac=new(window.AudioContext||window.webkitAudioContext)();motor=ac.createOscillator();mg=ac.createGain();const f=ac.createBiquadFilter();f.frequency.value=900;motor.type='sawtooth';mg.gain.value=0;motor.connect(f).connect(mg).connect(ac.destination);motor.start();}catch(e){ac=null;}
 }
 function tone(freq,at,len,vol=.12){if(!ac||!sound)return;const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+at;o.frequency.value=freq;g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+len);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+len);}
-const buffers=new Map(),live=new Set();
+const buffers=new Map(),loading=new Map(),live=new Set();
 let queueEnd=0;
+const media=url=>new Promise(done=>{const a=new Audio();a.onloadedmetadata=()=>done({el:a,duration:a.duration});a.onerror=()=>done(null);a.src=url;});
+async function grab(file){
+  for(const dir of['sounds/','Sounds/'])for(const f of new Set([file,file.replace(/ /g,'_')])){
+    const url=dir+encodeURIComponent(f);
+    try{
+      if(location.protocol==='file:'){const a=await media(url);if(a)return a;continue;}
+      const r=await fetch(url);
+      if(r.ok)return await new OfflineAudioContext(1,1,44100).decodeAudioData(await r.arrayBuffer());
+    }catch(e){}
+  }
+  return null;
+}
 function load(file){
-  if(buffers.has(file))return;
-  buffers.set(file,null);
-  fetch('sounds/'+encodeURIComponent(file)).then(r=>{if(!r.ok)throw 0;return r.arrayBuffer();})
-    .then(d=>new OfflineAudioContext(1,1,44100).decodeAudioData(d)).then(b=>buffers.set(file,b)).catch(()=>{});
+  if(!loading.has(file))loading.set(file,grab(file).then(b=>{if(b)buffers.set(file,b);return b;}));
+  return loading.get(file);
+}
+const PHRASES=['the next stop is','this stop is','this is an all stops service to','doors will open on the left','doors will open on the right','alight for','change for','please stand clear doors closing','MQP reminder'];
+const EFFECTS=['Doors Closing.mp3','Doors Opening.mp3','Horn.mp3'];
+async function soundCheck(){
+  const out=$('check');out.textContent='Checking…';
+  const files=[...PHRASES,...ST.map(t=>t.name),...'MPL CSH BGU MQU VIC RSH GDL WLO'.split(' ').map(c=>c+' alight'),...'BGU DHL CEN CHW MPL EPP'.split(' ').map(c=>c+' change')].map(f=>f+'.wav').concat(EFFECTS);
+  const found=await Promise.all(files.map(load)),missing=files.filter((f,i)=>!found[i]);
+  out.textContent=`Found ${files.length-missing.length} of ${files.length} sound files.`+(missing.length?' Missing or unreadable: '+missing.join(', ')+'. They are looked for in '+new URL('sounds/',location.href).href:'');
 }
 function preload(i){
-  for(const f of['the next stop is','this stop is','this is an all stops service to','doors will open on the left','doors will open on the right','alight for','change for','please stand clear doors closing','MQP reminder','Bankstown','Tallawong',ST[i].name,CODES[i]+' alight',CODES[i]+' change'])load(f+'.wav');
-  for(const f of['Doors Closing.mp3','Doors Opening.mp3','Horn.mp3'])load(f);
+  for(const f of[...PHRASES,'Bankstown','Tallawong',ST[i].name,CODES[i]+' alight',CODES[i]+' change'])load(f+'.wav');
+  EFFECTS.forEach(load);
 }
 function span(b){
   const d=b.getChannelData(0);let a=0,z=d.length-1;
@@ -757,6 +789,7 @@ function play(files,trim=true){
   let at=Math.max(ac.currentTime+.05,queueEnd+.25),n=0;
   for(const f of files){
     const b=buffers.get(f);if(!b)continue;
+    if(b.el){const t=setTimeout(()=>{b.el.currentTime=0;b.el.play().catch(()=>{});},(at-ac.currentTime)*1000);live.add({stop(){clearTimeout(t);b.el.pause();}});at+=b.duration+.05;n++;continue;}
     const src=ac.createBufferSource(),[from,len]=trim?span(b):[0,b.duration];
     src.buffer=b;src.connect(ac.destination);src.start(at,from,len);live.add(src);src.onended=()=>live.delete(src);
     at+=len+(trim?.05:0);n++;
@@ -779,6 +812,7 @@ function horn(){
   const b=buffers.get('Horn.mp3');
   if(!b){tone(370,0,.9,.18);tone(440,0,.9,.18);return;}
   if(!ac||!sound)return;
+  if(b.el){b.el.currentTime=0;b.el.play().catch(()=>{});return;}
   const src=ac.createBufferSource();src.buffer=b;src.connect(ac.destination);src.start();
 }
 NOTCH.forEach((n,i)=>{const b=document.createElement('button');b.textContent=n[0];b.setAttribute('aria-label',i<4?'Brake '+n[0]:i>4?'Power '+n[0]:'Coast');b.onclick=()=>setNotch(i);$('notches').appendChild(b);});
@@ -837,6 +871,7 @@ function fillFrom(){
 $('dir').onchange=fillFrom;fillFrom();$('from').value='12';
 function start(){audio();newRun(+$('from').value,+$('dir').value,+$('len').value);$('menu').hidden=true;$('end').hidden=true;paused=false;}
 $('bGo').onclick=start;
+$('bCheck').onclick=soundCheck;
 $('bBack').onclick=()=>{$('menu').hidden=true;paused=false;};
 $('bAgain').onclick=()=>{$('end').hidden=true;openMenu(false);};
 function openMenu(back){paused=true;$('bBack').hidden=!back;$('menu').hidden=false;$('menu').style.display='';}
