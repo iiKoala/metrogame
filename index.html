@@ -110,12 +110,17 @@ kbd{background:#0b1719;border:1px solid #33585e;border-radius:4px;padding:0 5px}
 const ST=[['Tallawong',0,'o'],['Rouse Hill',1.7,'e'],['Kellyville',3.7,'e'],['Bella Vista',5.2,'o'],['Norwest',7.5,'u'],['Hills Showground',9.7,'u'],['Castle Hill',11.1,'u'],['Cherrybrook',13.2,'o'],['Epping',19.1,'u'],['Macquarie University',22.1,'u'],['Macquarie Park',23.4,'u'],['North Ryde',24.8,'u'],['Chatswood',29.3,'e'],['Crows Nest',32.6,'u'],['Victoria Cross',33.6,'u'],['Barangaroo',35.9,'u'],['Martin Place',37.1,'u'],['Gadigal',38,'u'],['Central',39,'u'],['Waterloo',40.7,'u'],['Sydenham',44.7,'o'],['Marrickville',46,'o'],['Dulwich Hill',47.3,'o'],['Hurlstone Park',48.4,'o'],['Canterbury',49.4,'o'],['Campsie',51,'o'],['Belmore',52.6,'o'],['Lakemba',53.7,'o'],['Wiley Park',54.7,'o'],['Punchbowl',55.8,'o'],['Bankstown',57.7,'o']].map(a=>({name:a[0],m:a[1]*1000,env:a[2]}));
 // Rouse Hill to Kellyville is 2614 m on the mapped track: move Kellyville and everything after it
 ST.forEach((t,i)=>{if(i>=2)t.m+=2614-2000;});
+// Kellyville to Bella Vista is 2226 m on the mapped track
+ST.forEach((t,i)=>{if(i>=3)t.m+=2226-1500;});
+// compass bearing every 100 m from Kellyville (OpenStreetMap)
+const KB=[157.3,157,157,157,157,157,158,160,160,159,160,160,159,160,160,160,154,146,146,150,158,159,159];
+const kbAt=r=>{const q=Math.max(0,Math.min(KB.length-1.001,r/100)),i=Math.floor(q);return KB[i]+(KB[i+1]-KB[i])*(q-i);};
 // compass bearing of the track every 100 m from Rouse Hill (OpenStreetMap), ending at Kellyville
 const RK=[145,144.7,145.3,145.3,146,150.4,154.8,160,162.6,162.7,162.5,162.5,162.7,162.7,163,163.5,164.9,165,163.8,159.2,154.7,153.1,153.1,153.1,154.9,157,157.4,157.3];
 const rkAt=r=>{const q=Math.max(0,Math.min(RK.length-1.001,r/100)),i=Math.floor(q);return RK[i]+(RK[i+1]-RK[i])*(q-i);};
 const GAP=['o','e','e','u','u','u','u','u','u','u','u','u','u','u','u','u','u','u','u','u','o','o','o','o','o','o','o','o','o','o'];
 const TRAINL=121.5, HALF=TRAINL/2, PLATH=85;
-const GEO=[[-33.6915,150.906,50],[-33.6917,150.924,60],[-33.7136,150.935,56],[-33.7305,150.944,55],[-33.7336,150.964,70],[-33.7279,150.988,66],[-33.7318,151.007,98],[-33.7366,151.032,145],[-33.7727,151.082,66],[-33.7774,151.118,40],[-33.7855,151.128,34],[-33.7943,151.137,40],[-33.7969,151.181,95],[-33.8265,151.2,58],[-33.8384,151.207,22],[-33.8598,151.203,-14],[-33.868,151.211,2],[-33.8745,151.2095,0],[-33.8835,151.2065,6],[-33.8997,151.199,0],[-33.9147,151.166,5],[-33.9142,151.1545,12],[-33.9106,151.141,20],[-33.9105,151.132,18],[-33.9118,151.1185,8],[-33.9103,151.1034,17],[-33.9175,151.0888,33],[-33.9205,151.076,40],[-33.9228,151.0665,42],[-33.925,151.0555,30],[-33.918,151.0345,28]];
+const GEO=[[-33.6915,150.906,50],[-33.6917,150.924,60],[-33.7136,150.935,56],[-33.7305,150.944,42],[-33.7336,150.964,70],[-33.7279,150.988,66],[-33.7318,151.007,98],[-33.7366,151.032,145],[-33.7727,151.082,66],[-33.7774,151.118,40],[-33.7855,151.128,34],[-33.7943,151.137,40],[-33.7969,151.181,95],[-33.8265,151.2,58],[-33.8384,151.207,22],[-33.8598,151.203,-14],[-33.868,151.211,2],[-33.8745,151.2095,0],[-33.8835,151.2065,6],[-33.8997,151.199,0],[-33.9147,151.166,5],[-33.9142,151.1545,12],[-33.9106,151.141,20],[-33.9105,151.132,18],[-33.9118,151.1185,8],[-33.9103,151.1034,17],[-33.9175,151.0888,33],[-33.9205,151.076,40],[-33.9228,151.0665,42],[-33.925,151.0555,30],[-33.918,151.0345,28]];
 const DIPS={11:[.5,8],14:[.5,-20]};
 const HEAD={15:185,16:185,17:190}; 
 const STEP=2,A0=-800,TH=[],YY=[],EL=[];
@@ -128,8 +133,9 @@ const STEP=2,A0=-800,TH=[],YY=[],EL=[];
   for(let i=0;i<ST.length-1;i++){
     const a=ST[i].m,b=ST[i+1].m,L=Math.max(80,Math.min(i===15?260:340,(b-a-190)/2));
     if(i===15){const mid=(a+b)/2,turn=1.35*wrap(bear[i]-head[i]);curves.push([mid-310,300,turn],[mid+10,300,wrap(head[i+1]-head[i])-turn]);}
-    else if(i!==1)curves.push([a+95,L,wrap(bear[i]-head[i])],[b-95-L,L,wrap(head[i+1]-bear[i])]);
+    else if(i!==1&&i!==2)curves.push([a+95,L,wrap(bear[i]-head[i])],[b-95-L,L,wrap(head[i+1]-bear[i])]);
     points.push([a-100,GEO[i][2]],[a+100,GEO[i][2]]);
+    if(i===2)points.push([a+1000,GEO[i][2]]);
     if(DIPS[i])points.push([a+(b-a)*DIPS[i][0],DIPS[i][1]]);
   }
   const end=ST[ST.length-1].m;points.push([end-100,GEO[30][2]],[end+800,GEO[30][2]]);
@@ -137,6 +143,7 @@ const STEP=2,A0=-800,TH=[],YY=[],EL=[];
   for(let m=A0;m<=end+800;m+=STEP){
     let k=0;for(const[s,L,deg]of curves)if(m>=s&&m<s+L)k+=2*deg*Math.PI/180/L*Math.sin(Math.PI*(m-s)/L)**2;
     const rk=m-ST[1].m;if(rk>=0&&rk<2614)k+=(rkAt(rk+STEP)-rkAt(rk))*Math.PI/180/STEP;
+    const kb=m-ST[2].m;if(kb>=0&&kb<2226)k+=(kbAt(kb+STEP)-kbAt(kb))*Math.PI/180/STEP;
     th+=k*STEP;y+=th*STEP;TH.push(th);YY.push(y);
     while(p<points.length-2&&m>points[p+1][0])p++;
     const[m0,h0]=points[p],[m1,h1]=points[p+1],t=Math.max(0,Math.min(1,(m-m0)/(m1-m0||1)));
@@ -148,7 +155,7 @@ const gradeAt=m=>(look(EL,m+8)-look(EL,m-8))/16;
 const NOTCH=[['EB',-1.4],['B3',-1.1],['B2',-.75],['B1',-.4],['N',0],['P1',.4],['P2',.8],['P3',1.2]];
 const $=id=>document.getElementById(id);
 let G=null,paused=true,sound=true;
-const EXT={3:[260,95],7:[95,95],12:[520,260]};
+const EXT={3:[1126,95],   /* viaduct ends 1.1 km past Kellyville */7:[95,95],12:[520,260]};
 function envAt(m){
   for(let i=0;i<ST.length;i++){const s=ST[i];const[lo,hi]=EXT[i]||[260,260];if(m-s.m>-lo&&m-s.m<hi)return s.env;if(m<s.m)return i?GAP[i-1]:'o';}
   return 'o';
@@ -324,7 +331,7 @@ const side=i=>kind(i)==='S'?'L':'R';
 const sideWord=i=>side(i)==='L'?'LEFT':'RIGHT';
 const layoutName=i=>({I:'Island platform',S:'Side platforms',B:'Separate platform tunnels'})[kind(i)];
 const XO=[[0,220,1],
-  [3,-700,-1],[3,-450,1],         
+  [3,-1005,-1],[3,-853,1],         
   [6,190,1],[6,190,-1],           
   [8,330,1],                      
   [10,-260,-1],                   
@@ -371,6 +378,7 @@ function gapAt(m){
   let g=envAt(m)==='u'?7.4:4.4;
   if(g<7.4)for(const p of PORTALS){const d=Math.abs(m-p);if(d<90)g=Math.max(g,4.4+3*(1-smooth((d-20)/70)));}
   const base=g;
+  {const r=m-ST[2].m;if(r>1760&&m<ST[3].m)g=Math.max(g,base+(SPREAD[kind(3)]-base)*smooth((r-1760)/290));}   /* tracks part through the last right bend */
   for(let i=0;i<ST.length;i++){const d=Math.abs(m-ST[i].m),to=i===8?0:SPREAD[kind(i)];if(to>base&&d<HOLD[i]+60)g=Math.max(g,base+(to-base)*(1-smooth((d-HOLD[i])/60)));}
   return g;
 }
@@ -575,7 +583,7 @@ function viaDeck(g,ga,gb,z1,z2,k,z0){
     quad('#8c8f8c',px,-.4,to,.9,z1,z2);quad('#b9bbb6',px,.9,to-inw*.3,.9,z1,z2);
     quad('#5f6567',px+inw*.14,.3,to+inw*.14,.48,z1,z2);if(z0>1.6)face('#4a4f51',px+inw*.08-.06,px+inw*.08+.06,-.4,.55,z0);}
 }
-const ohwZone=m=>m>ST[1].m+PLATH+10&&m<ST[3].m-700;
+const ohwZone=m=>m>ST[1].m+PLATH+10&&m<ST[3].m-PLATH;
 const stagger=m=>{if(!ohwZone(m))return 0;const u=m/36,f=u-2*Math.floor(u/2);return .22*(f<1?1-2*f:2*f-3);};
 function kveMast(g,z,type,st){
   if(z<1.6)return;const c=g/2,steel='#a7b0b4',dark='#7f898e';
@@ -603,6 +611,62 @@ function kveMast(g,z,type,st){
     }
   }
   if(type==='C')for(const o of[-.22,.22]){bar('#8b9498',c+o,3.4,c+o,4.9,.17);bar('#5d6569',c+o,3.5,c+o,4.8,.04);}
+}
+/* Kellyville to Bella Vista: positions are metres past Kellyville */
+const inCut=m=>{const r=m-ST[2].m;return r>1100&&m<ST[3].m-PLATH;};
+const BRIDGES=[1392,1731,1943];   /* Balmoral Rd, Byles Place, Unaipon Ave (OpenStreetMap) */
+function cutting(mid,z1,z2,k,ga,gb,m2){
+  const r=mid-ST[2].m,H=q=>.5+6*Math.max(0,Math.min(1,(q-ST[2].m-1230)/110)),h1=H(camM+z1*camDir),h2=H(m2);
+  poly(k&1?'#7d7166':'#786c61',[P(-4.2,-.39,z1),P(ga+4.2,-.39,z1),P(gb+4.2,-.39,z2),P(-4.2,-.39,z2)]);
+  if(gb>6&&r>1850)poly('#a9a69d',[P(2,-.37,z1),P(ga-2,-.37,z1),P(gb-2,-.37,z2),P(2,-.37,z2)]);
+  for(const s of[-1,1]){
+    const X=(d,g)=>s<0?-d:g+d,band=(c,lo1,hi1,lo2,hi2,d=4.2)=>poly(c,[P(X(d,ga),lo1,z1),P(X(d,ga),hi1,z1),P(X(d,gb),hi2,z2),P(X(d,gb),lo2,z2)]);
+    if(h1<1.5){band('#6c7479',.35,.55,.35,.55);band('#8d9599',.75,.95,.75,.95);if(k%2===0)face('#5c6468',X(4.2,gb)-.07,X(4.2,gb)+.07,-.4,1,z2);continue;}
+    poly(k&1?'#6f8550':'#6a804c',[P(X(4.2,ga),h1,z1),P(X(60,ga),h1+1,z1),P(X(60,gb),h2+1,z2),P(X(4.2,gb),h2,z2)]);
+    band(k&1?'#a6adb2':'#a1a8ad',-.4,h1,-.4,h2);
+    for(const f of[.38,.68])band('#858d93',h1*f,h1*f+.05,h2*f,h2*f+.05,4.18);
+    band('#868a86',h1-.35,h1,h2-.35,h2,4.16);
+    band('#3f4447',0,.65,0,.65,4.1);band('#c3c6c4',.65,.75,.65,.75,4.08);
+    if(h1>4){band('rgba(30,38,45,.35)',h1,h1+1.3,h2,h2+1.3,4.5);band('#222a30',h1+1.25,h1+1.35,h2+1.25,h2+1.35,4.5);
+      face('#222a30',X(4.5,gb)-.06,X(4.5,gb)+.06,h2,h2+1.35,z2);}
+  }
+}
+/* overhead between Kellyville and Bella Vista, metres past Kellyville: P beam portal, X crossover masts, G plain gantry,
+   A/C/D/E the viaduct styles, M and L the two before Bella Vista. Snapped to the 36 m zig-zag. */
+const MASTS=new Map([[1130,'P'],[1166,'P'],[1202,'P'],[1255,'X'],[1305,'X'],[1355,'X'],[1420,'X'],[1480,'A'],[1580,'D'],[1690,'E'],[1830,'C'],[1870,'M'],[1910,'M'],[1970,'M'],[2005,'M'],[2085,'L']]
+  .map(([p,t])=>[Math.round((ST[2].m+p)/36),t]));
+const mastAt=E=>MASTS.get(E/36);
+function mast(type,z,g,st){
+  if(z<1.6)return;
+  if('ACDE'.includes(type))return kveMast(g,z,type,st);
+  const steel='#9aa3a8',post=(px,top=6.4,lo=-.4)=>{face(steel,px-.1,px+.1,lo,top,z);if(lo<0)face('#c9c4b6',px-.35,px+.35,-.4,.3,z);},
+    bar=(a,ha,b,hb,t=.08)=>{const p=P(a,ha,z),q=P(b,hb,z),dx=q[0]-p[0],dy=q[1]-p[1],l=Math.hypot(dx,dy)||1,w=Math.max(.5,F*t/z/2),nx=-dy/l*w,ny=dx/l*w;
+      poly(steel,[[p[0]+nx,p[1]+ny],[q[0]+nx,q[1]+ny],[q[0]-nx,q[1]-ny],[p[0]-nx,p[1]-ny]]);},
+    arm=(px,t)=>{const w=t+st;bar(px,4.4,w,5.75,.05);bar(px,5.75,w,5.75,.025);bar(px,5.25,w,5.1,.04);dot('#dfe5e7',w,5.7,z,.12);};
+  const l=-2.7,r=g+2.7;
+  if(type==='P'||type==='G'){
+    post(l);post(r);face(steel,l-.15,r+.15,6.2,6.45,z);
+    if(type==='G'){post(g/2,6.2);arm(l,0);arm(r,g);return;}
+    face(steel,g/2-.09,g/2+.09,3.6,6.2,z);   /* drop tube hanging from the beam */
+    bar(l,4.9,l+1.4,6.2);bar(r,4.9,r-1.4,6.2);arm(l,0);arm(g/2,g);arm(r,g);
+  }else if(type==='X'){
+    for(const[px,t,o]of[[l,0,-.28],[r,g,.28]]){post(px);post(px+o);arm(px,t);bar(px,4.9,t+st,6.1,.05);}
+  }else if(type==='M'){
+    for(const[px,t,o]of[[1.9,0,-.7],[g-1.9,g,.7]]){post(px);face(steel,Math.min(px,px+o),Math.max(px,px+o),6.05,6.17,z);arm(px,t);}
+  }else for(const[px,t,o]of[[2.2,0,-2.6],[g-2.2,g,2.6]]){   /* last pair: boom and brace */
+    post(px,6.2);face(steel,Math.min(px,px+o),Math.max(px,px+o),6.05,6.25,z);bar(px,4.4,px+o*.65,6.1);arm(px,t);}
+}
+function roadBridge(z0,z1,z2,ga){
+  const a=camM+z0*camDir,b=camM+(z0+6)*camDir;
+  for(const p of BRIDGES){
+    const c=(ST[2].m+p-camM)*camDir,u=Math.max(z1,c-7),v=Math.min(z2,c+7),l=-4.2,r=ga+4.2;
+    if(v<=u)continue;
+    poly('#5d6163',[P(l,6,u),P(r,6,u),P(r,6,v),P(l,6,v)]);
+    const f=c-7;
+    if(f>=z1&&f<z2){face('#d9c9a6',l,r,6,7.3,f);face('#8c8f8e',l,r,6,6.25,f);
+      for(let q=l;q<=r;q+=1.6)face('#a9b0b3',q-.05,q+.05,7.3,8.9,f);
+      for(const h of[7.8,8.3])face('#a9b0b3',l,r,h,h+.08,f);}
+  }
 }
 function kellyville(z0,z1,z2,k,mid){
   const g=gapAt(mid),rel=mid-ST[KVE].m,kk=Math.round(mid/6),roof=rel>-48&&rel<30,open=G.doors&&G.here===KVE&&Math.abs(rel)<HALF;
@@ -689,10 +753,14 @@ function kellyville(z0,z1,z2,k,mid){
       for(const z of[b-.45,a+.4])fc('#15181a',front+.15,front+.23,1,1.4,z);
       post(a);
     }
-    if(Math.abs(rel)>76&&Math.abs(rel)<=82){for(const q of[0,2,4]){wall('#c3c9cb',X(w),.2,3.7,z0+q+.1,z0+q+1.9);for(let h=.5;h<3.5;h+=.4)wall('#99a1a4',X(w-.01),h,h+.05,z0+q+.2,z0+q+1.8);}}
+    {const zb=(ST[KVE].m+(rel>0?72:-72)-camM)*camDir,a=Math.max(z1,zb-.6),b=Math.min(z2,zb+.6);   /* stainless cabinet standing on the floor by the balustrade */
+      if(b>a){wall('#8e969b',X(w-.9),1,3.6,a,b);wall('#c9cfd2',X(w-.9),3.5,3.6,a,b);
+        if(zb-.6>=z1&&zb-.6<z2)fc('#b4bcc0',w-.9,w-.15,1,3.6,zb-.6);}}
     if(rel>-40&&rel<40)people(Math.min(X(.6),X(2)),Math.max(X(.6),X(2))+1,z0,z2,kk,s<0&&open);
     if(roof)for(const[z,beyond]of[[z2,z2+3],[z0,z0-3]])if(z>=z1&&kveW(camM+beyond*camDir)<w){
       fc('rgba(170,215,225,.35)',3,w,1,2.3,z);fc('#22282c',3,w,2.25,2.35,z);for(const d of[3,4.6,6.2,w-.1])fc('#22282c',d,d+.1,1,2.35,z);}
+    const endScreen=z=>{for(const d of[0,1,2,w-.1])fc('#0e1012',d,d+.1,1,3.1,z);fc('rgba(150,200,215,.22)',0,w,1,3,z);fc('#0e1012',0,w,2.95,3.1,z);};
+    if(Math.abs(rel)>PLATH-6&&rel>0===(camDir>0))endScreen(z2);   /* far end: drawn first so the side screens cover it */
     /* platform screen doors */
     const half=s<0&&open?1.05*G.doorAmt:0,px=X(0),inw=-s;
     let segs=[[z1,z2]];
@@ -714,7 +782,7 @@ function kellyville(z0,z1,z2,k,mid){
       if(t){for(const h of[1.65,2.3]){quad('#25292c',px+inw*.28,h+.12,px,h+.12,z-.4,z+.4);wall('#0c0d0f',px+inw*.28,h,h+.12,z-.4,z+.4);}
         quad('#aeb6ba',px+inw*.24,.86,px,.86,z-.45,z+.45);wall('#7d878c',px+inw*.24,.62,.86,z-.45,z+.45);}
     }
-    if(Math.abs(rel)>PLATH-6){const z=rel>0===(camDir>0)?z2:z1;for(const d of[0,1,2,w-.1])fc('#0e1012',d,d+.1,1,3.1,z);fc('rgba(150,200,215,.22)',0,w,1,3,z);fc('#0e1012',0,w,2.95,3.1,z);fc('#8f9292',0,w,-.4,1,z);}
+    if(Math.abs(rel)>PLATH-6&&!(rel>0===(camDir>0))&&z0>=z1)endScreen(z0);
   }
 }
 function outdoorStation(i,z1,z2,k,env,mid){
@@ -904,7 +972,8 @@ function draw(){
       }
       const ground=env==='e'?-9:-.4;
       quad(k&1?'#6f8550':'#6a804c',-90,ground,90,ground,z1,z2);
-      if(k%4===0)for(const dirx of[-1,1]){
+      const bush=mid>ST[2].m+95&&mid<ST[3].m-PLATH;
+      if(!bush&&k%4===0)for(const dirx of[-1,1]){
         const r=rnd(k*dirx+7),px=dirx<0?-(15+r*22):gb+14+r*22;
         if(r<.55){const h=ground+4+rnd(k+dirx)*(env==='e'?6:5);
           face(['#c9b8a0','#b7745c','#d8d3c8','#8fa3b0'][Math.floor(r*29)%4],px-3,px+3,ground,h,z2);
@@ -917,10 +986,11 @@ function draw(){
         if(si<0&&mid>=ST[3].m+800){wall('#d4d5cf',-3.4,-.4,.8,z1,z2);quad('#c9cac4',ga+3.4,-.4,gb+3.4,.8,z1,z2);}
         if(k%5===0){const c=gb/2;face('#9a9b95',c-1.2,c+1.2,-9,-.5,z2);}}
     }
+    if(inCut(mid))cutting(mid,z1,z2,k,ga,gb,m2);
     const blocked=env==='u'&&(si>=0?kind(si)==='B':!crossoverNear(mid));
     const live=Math.min(m1,m2)<END;
     const via=env==='e'&&mid<ST[3].m+800;
-    if(live){if(via){if(si<0)viaDeck(gb,ga,gb,z1,z2,k,z0);viaTrack(ga,gb,z1,z2,k,S);viaTrack(0,0,z1,z2,k,S);}
+    if(live){if(via){if(si<0)viaDeck(gb,ga,gb,z1,z2,k,z0);viaTrack(ga,gb,z1,z2,k,S);viaTrack(0,0,z1,z2,k,S);crossoverRails(camM+z1*camDir,(k+1)*S*camDir,z1,z2);}
       else{if(!blocked)rails(ga,gb,z1,z2,k,S,env==='u');
       rails(0,0,z1,z2,k,S,env==='u');}
       if(!blocked)crossoverRails(camM+z1*camDir,m2,z1,z2);
@@ -937,13 +1007,15 @@ function draw(){
     const behind=si>=0&&kind(si)==='I';
     if(si===KVE){kellyville(z0,z1,z2,k,mid);}
     else if(si>=0){if(env!=='u')outdoorStation(si,z0,z2,k,env,mid);if(behind&&!blocked)oncoming(z1,z2);platform(si,z0,z2,k,env,mid);}
-    else if(env!=='u'&&k%8===0&&!ohwZone(mid)){for(const[px,to]of[[-3.15,-2.2],[gb+3.15,gb+2.2]]){face('#5c6468',px-.08,px+.08,-.4,5.6,z2);face('#5c6468',Math.min(px,to),Math.max(px,to),5.25,5.31,z2);}}
+    else if(env!=='u'&&k%8===0&&!ohwZone(mid)&&!inCut(mid)){for(const[px,to]of[[-3.15,-2.2],[gb+3.15,gb+2.2]]){face('#5c6468',px-.08,px+.08,-.4,5.6,z2);face('#5c6468',Math.min(px,to),Math.max(px,to),5.25,5.31,z2);}}
+    {const E=(k+1)*S*camDir,t=inCut(E)&&E%36===0&&mastAt(E);if(t)mast(t,z2,gb,stagger(E)*camDir);}
     if(!blocked&&!behind)oncoming(z1,z2);
-    {const E=(k+1)*S*camDir;if(ohwZone(E)&&E%36===0)kveMast(gb,z2,Math.abs(E-ST[KVE].m)<=PLATH+6?'S':'ADEADCAEDACB'[(E/36)%12],stagger(E)*camDir);}
+    {const E=(k+1)*S*camDir;if(ohwZone(E)&&E%36===0&&!inCut(E))kveMast(gb,z2,Math.abs(E-ST[KVE].m)<=PLATH+6?'S':'ADEADCAEDACB'[(E/36)%12],stagger(E)*camDir);}
     if(ohwZone(mid))for(const[a,b,f]of[[0,0,1],[ga,gb,1]]){const oa=stagger(camM+z1*camDir)*camDir*f,ob=stagger(camM+z2*camDir)*camDir*f;
       poly('#30363a',[P(a+oa-.03,5.65,z1),P(a+oa+.03,5.65,z1),P(b+ob+.03,5.65,z2),P(b+ob-.03,5.65,z2)]);
       if(z1<110)face('#30363a',a+ob-.012,a+ob+.012,5.1,5.65,z2);}
     if(env==='u'&&si<0)quad('#1a1e20',-.07,4.95,.07,4.95,z1,z2);
+    roadBridge(z0,z1,z2,gb);
     if(env!=='u'&&live){const oa=stagger(camM+z1*camDir)*camDir,ob=stagger(camM+z2*camDir)*camDir;
       for(const[a,b,f]of[[0,0,1],[ga,gb,1]])poly('#30363a',[P(a+oa*f-.05,5.1,z1),P(a+oa*f+.05,5.1,z1),P(b+ob*f+.05,5.1,z2),P(b+ob*f-.05,5.1,z2)]);}
   }
